@@ -5,6 +5,7 @@ from custom_components.adaptive_climate.adaptive.learning import AdaptiveLearner
 from custom_components.adaptive_climate.adaptive.cycle_analysis import CycleMetrics
 from custom_components.adaptive_climate.adaptive.learner_serialization import (
     CURRENT_VERSION,
+    _migrate_v12_to_v13,
     restore_learner_from_dict,
 )
 from custom_components.adaptive_climate.const import HeatingType
@@ -377,9 +378,9 @@ class TestV9ToV10Migration:
 class TestBackwardCompatibility:
     """Test backward compatibility with existing serialization."""
 
-    def test_current_version_is_12(self):
-        """Test that CURRENT_VERSION constant is set to 12."""
-        assert CURRENT_VERSION == 12
+    def test_current_version_is_13(self):
+        """Test that CURRENT_VERSION constant is set to 13."""
+        assert CURRENT_VERSION == 13
 
     def test_v11_includes_all_prior_fields(self):
         """Test that v11 format includes all prior-version fields."""
@@ -548,14 +549,48 @@ class TestVersionMigrations:
         result = restore_learner_from_dict(data)
         assert len(result["heating_cycle_history"]) == 1
         assert result["heating_convergence_confidence"] == pytest.approx(42.0)
-        assert result["undershoot_detector_state"]["cumulative_ki_multiplier"] == pytest.approx(1.1)
+        assert result["undershoot_detector_state"]["thermal_debt"] == pytest.approx(12.5)
 
     def test_v7_merges_chronic_into_undershoot(self):
         data = self._load_fixture("learner_v7.json")
         result = restore_learner_from_dict(data)
         assert len(result["heating_cycle_history"]) == 1
-        # max(1.0, 1.15) = 1.15
-        assert result["undershoot_detector_state"]["cumulative_ki_multiplier"] == pytest.approx(1.15)
+        assert "chronic_approach_detector" not in data
+        assert result["undershoot_detector_state"]["thermal_debt"] == pytest.approx(8.0)
+
+    @staticmethod
+    def _v12(heating_applies=0, cooling_applies=0, version=12, stamp="2026-11-09T23:59:00+00:00"):
+        data = AdaptiveLearner(heating_type=HeatingType.RADIATOR).to_dict()
+        data.update(format_version=version, last_adjustment_time=stamp)
+        data["heating"]["auto_apply_count"] = heating_applies
+        data["cooling"]["auto_apply_count"] = cooling_applies
+        data["undershoot_detector"]["cumulative_ki_multiplier"] = 2.5
+        return data
+
+    def test_v12_clears_the_nightly_cooldown_stamp_when_nothing_was_auto_applied(self):
+        learner = AdaptiveLearner(heating_type=HeatingType.RADIATOR)
+        learner.restore_from_dict(self._v12())
+
+        assert learner.get_last_adjustment_time() is None
+        assert "cumulative_ki_multiplier" not in learner.to_dict()["undershoot_detector"]
+
+    @pytest.mark.parametrize(("heating_applies", "cooling_applies"), [(1, 0), (0, 2)])
+    def test_v12_keeps_the_cooldown_stamp_after_an_auto_apply(self, heating_applies, cooling_applies):
+        result = restore_learner_from_dict(self._v12(heating_applies, cooling_applies))
+        assert result["last_adjustment_time"] is not None
+
+    @pytest.mark.parametrize("stamp", ["2026-11-10T00:00:00+00:00", "2026-11-20T03:00:00+00:00"])
+    def test_v12_keeps_a_stamp_from_after_the_fix_without_auto_applies(self, stamp):
+        result = restore_learner_from_dict(self._v12(stamp=stamp))
+        assert result["last_adjustment_time"].isoformat() == stamp
+
+    def test_v12_leaves_an_unparsable_stamp_alone(self):
+        assert _migrate_v12_to_v13(self._v12(stamp="not a date"))["last_adjustment_time"] == "not a date"
+
+    def test_current_version_keeps_the_cooldown_stamp_without_auto_applies(self):
+        """The clear is a one-off migration; a boost stamp saved since must survive a restart."""
+        result = restore_learner_from_dict(self._v12(version=CURRENT_VERSION))
+        assert result["last_adjustment_time"] is not None
 
     def test_v8_cycle_history_and_failures_preserved(self):
         data = self._load_fixture("learner_v8.json")

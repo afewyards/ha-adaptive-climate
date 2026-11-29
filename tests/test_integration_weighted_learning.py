@@ -383,7 +383,7 @@ class TestMaintenanceAllowanceTracksConfidence:
         learner.undershoot_detector.time_below_target = 4.0 * 3600.0
         learner.undershoot_detector.thermal_debt = 2.4
 
-        assert learner.check_undershoot_adjustment(cycles_completed=0, current_ki=10.0) is not None
+        assert learner.check_undershoot_adjustment(cycles_completed=0, current_ki=10.0, physics_ki=10.0) is not None
 
         confidence = learner.get_convergence_confidence(mode)
         assert confidence < 0.20

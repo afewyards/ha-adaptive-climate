@@ -25,7 +25,7 @@ The architecture follows a pipeline pattern: temperature readings flow through c
 
 **Dependencies:** `confidence.py`, `validation.py`, `auto_apply.py`, `undershoot_detector.py`, `cycle_weight.py`, `confidence_contribution.py`, `heating_rate_learner.py`, `pid_rules.py`, `robust_stats.py`, `learner_serialization.py`, `cycle_analysis.py`
 
-**Persistence:** Full state via `learner_serialization.py` (format_version 12; v12 drops stored heating undershoot that reached or exceeded the cycle's starting gap and rounds stored overshoot/undershoot/starting_delta). Includes cycle histories, auto-apply counts, convergence confidence, undershoot detector state, contribution tracker state, heating rate learner state.
+**Persistence:** Full state via `learner_serialization.py` (format_version 13; v12 drops stored heating undershoot that reached or exceeded the cycle's starting gap and rounds stored overshoot/undershoot/starting_delta; v13 drops the undershoot `cumulative_ki_multiplier` and clears a `last_adjustment_time` from before 2026-11-10 when neither mode has an auto-apply). Includes cycle histories, auto-apply counts, convergence confidence, undershoot detector state, contribution tracker state, heating rate learner state.
 
 **Issues:**
 - God class with 63 methods and 27+ attributes
@@ -159,7 +159,7 @@ The architecture follows a pipeline pattern: temperature readings flow through c
 1. **Real-time thermal debt:** Accumulates `time x temp_deficit` below setpoint. Triggers when debt exceeds threshold scaled by thermal mass (floor: 150 C-min, convector: 60 C-min)
 2. **Cycle-based consecutive failures:** Tracks consecutive cycles failing to reach setpoint (rise_time=None + undershoot >= threshold). Resets on success.
 
-**Behavior:** When triggered, applies Ki boost (1.20-1.35x depending on type). Cumulative multiplier capped at 2.0x. Cooldown scales with thermal mass (floor: 24h, forced_air: 3h).
+**Behavior:** When triggered, applies Ki boost (1.20-1.35x depending on type). Ki capped at 3.0x the physics Ki; no boost without a physics baseline. Nothing counts while a contact is open or after a target rise until the room is back at target (or the heating type's `rise_time_max` has passed). Cooldown scales with thermal mass (floor: 24h, forced_air: 3h).
 
 **Dependencies:** `const.py`
 
@@ -771,7 +771,7 @@ Each boost calls `mark_adjustment_applied()`, so the auto-apply cooldown restart
 
 ### Medium Impact
 
-6. **Coordinate Ki boost paths** -- Unify the three Ki boost mechanisms under `UndershootDetector` with a shared cumulative cap.
+6. **Coordinate Ki boost paths** -- Unify the three Ki boost mechanisms under `UndershootDetector` with a shared Ki cap.
 
 7. **Remove backward-compatibility aliases** -- Update tests to use public API methods instead of internal attribute aliases.
 
@@ -985,7 +985,7 @@ Merges `ValidationManager` and `AutoApplyManager` into one. Both exist to answer
 
 ### Manager 5 -- `UndershootKiManager`
 
-Owns the Ki-boost path (real-time and cycle modes) under one shared cumulative cap.
+Owns the Ki-boost path (real-time and cycle modes) under one shared Ki cap.
 
 **State:** `UndershootDetector` (both modes).
 

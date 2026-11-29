@@ -2286,7 +2286,6 @@ def test_build_state_attributes_new_structure():
     adaptive_learner.get_convergence_confidence.return_value = 0.65
     adaptive_learner.cycle_history = []
     adaptive_learner.get_mean_heating_rate.return_value = None
-    adaptive_learner.undershoot_detector.cumulative_ki_multiplier = 1.0
     cycle_tracker = MagicMock()
     zone_data = {
         "adaptive_learner": adaptive_learner,
@@ -2414,7 +2413,6 @@ class TestStateAttributesNoSideEffects:
         adaptive_learner.get_cycle_count.return_value = 10
         adaptive_learner.get_convergence_confidence.return_value = 0.5
         adaptive_learner._contribution_tracker = None
-        adaptive_learner.undershoot_detector.cumulative_ki_multiplier = 1.0
         cycle_tracker = MagicMock()
         cycle_tracker.get_state_name.return_value = "idle"
 

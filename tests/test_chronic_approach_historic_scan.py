@@ -1,8 +1,13 @@
 """Tests for chronic approach historic scan functionality."""
 
+import logging
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from custom_components.adaptive_climate.adaptive.learning import AdaptiveLearner
 from custom_components.adaptive_climate.adaptive.cycle_analysis import CycleMetrics
+
+AT_BASELINE = {"current_ki": 1.0, "physics_baseline_ki": 1.0}
 
 
 class TestChronicApproachHistoricScan:
@@ -40,7 +45,7 @@ class TestChronicApproachHistoricScan:
         # Detector should be fresh (no consecutive failures)
         # because historic scan is disabled
         assert learner2._undershoot_detector._consecutive_failures == 0
-        assert not learner2._undershoot_detector.should_adjust_ki(cycles_completed=3)
+        assert not learner2._undershoot_detector.should_adjust_ki(cycles_completed=3, **AT_BASELINE)
 
     def test_historic_scan_enabled(self):
         """Test that historic scan processes cycles when enabled.
@@ -72,7 +77,7 @@ class TestChronicApproachHistoricScan:
 
         # Should have detected pattern via historic scan
         assert learner2._undershoot_detector._consecutive_failures == 6
-        assert learner2._undershoot_detector.should_adjust_ki(cycles_completed=6)
+        assert learner2._undershoot_detector.should_adjust_ki(cycles_completed=6, **AT_BASELINE)
 
     def test_historic_scan_no_pattern_detected(self):
         """Test historic scan with cycles that don't match pattern."""
@@ -100,7 +105,7 @@ class TestChronicApproachHistoricScan:
 
         # Should not have detected pattern (cycles have rise_time)
         assert learner2._undershoot_detector._consecutive_failures == 0
-        assert not learner2._undershoot_detector.should_adjust_ki(cycles_completed=3)
+        assert not learner2._undershoot_detector.should_adjust_ki(cycles_completed=3, **AT_BASELINE)
 
     def test_historic_scan_with_empty_history(self):
         """Test historic scan with no cycle history."""
@@ -116,7 +121,7 @@ class TestChronicApproachHistoricScan:
 
         # Should not crash and should not detect pattern
         assert learner2._undershoot_detector._consecutive_failures == 0
-        assert not learner2._undershoot_detector.should_adjust_ki(cycles_completed=0)
+        assert not learner2._undershoot_detector.should_adjust_ki(cycles_completed=0, **AT_BASELINE)
 
     def test_historic_scan_respects_cooldown(self):
         """Test that historic scan respects cooldown from previous adjustment."""
@@ -144,7 +149,6 @@ class TestChronicApproachHistoricScan:
         learner2 = AdaptiveLearner(heating_type="radiator", chronic_approach_historic_scan=True)
         learner2.restore_from_dict(state)
         learner2._undershoot_detector.last_adjustment_time = detector.last_adjustment_time
-        learner2._undershoot_detector.cumulative_ki_multiplier = detector.cumulative_ki_multiplier
 
         # Re-add cycles to detector after restoration
         for cycle in learner2._heating_cycle_history:
@@ -152,17 +156,13 @@ class TestChronicApproachHistoricScan:
 
         # Should not recommend adjustment due to cooldown
         assert learner2._undershoot_detector._in_cooldown()
-        assert not learner2._undershoot_detector.should_adjust_ki(cycles_completed=3)
+        assert not learner2._undershoot_detector.should_adjust_ki(cycles_completed=3, **AT_BASELINE)
 
     def test_historic_scan_respects_cap(self):
-        """Test that historic scan respects cumulative Ki multiplier cap."""
+        """Test that historic scan respects the Ki ratio cap."""
         learner = AdaptiveLearner(heating_type="radiator", chronic_approach_historic_scan=True)
 
-        # Set cumulative multiplier near cap
-        learner._undershoot_detector.cumulative_ki_multiplier = 2.95  # Near 3.0 cap
-
-        # Add 3 consecutive failures
-        for _ in range(3):
+        for _ in range(6):
             cycle = CycleMetrics(
                 rise_time=None,
                 undershoot=0.4,
@@ -175,11 +175,30 @@ class TestChronicApproachHistoricScan:
         # Restore from dict (should trigger scan)
         state = learner.to_dict()
         learner2 = AdaptiveLearner(heating_type="radiator", chronic_approach_historic_scan=True)
-        learner2._undershoot_detector.cumulative_ki_multiplier = 2.95
         learner2.restore_from_dict(state)
 
-        # Should not recommend adjustment due to cap
-        assert not learner2._undershoot_detector.should_adjust_ki(cycles_completed=3)
+        detector = learner2._undershoot_detector
+        assert detector.should_adjust_ki(cycles_completed=6, **AT_BASELINE)
+        assert not detector.should_adjust_ki(cycles_completed=6, current_ki=3.0, physics_baseline_ki=1.0)
+
+    def test_historic_scan_warns_only_outside_cooldown(self, caplog):
+        learner = AdaptiveLearner(heating_type="radiator")
+        for _ in range(6):
+            learner.add_cycle_metrics(
+                CycleMetrics(rise_time=None, undershoot=0.4, overshoot=None, settling_time=30, starting_delta=0.6)
+            )
+        state = learner.to_dict()
+
+        with caplog.at_level(logging.WARNING):
+            AdaptiveLearner(heating_type="radiator", chronic_approach_historic_scan=True).restore_from_dict(state)
+        assert "chronic approach pattern" in caplog.text
+
+        caplog.clear()
+        boosted = datetime.now(timezone.utc) - timedelta(hours=1)
+        state["undershoot_detector"]["last_adjustment_time"] = boosted.isoformat()
+        with caplog.at_level(logging.WARNING):
+            AdaptiveLearner(heating_type="radiator", chronic_approach_historic_scan=True).restore_from_dict(state)
+        assert "chronic approach pattern" not in caplog.text
 
     def test_historic_scan_multiple_heating_types(self):
         """Test historic scan with different heating types and their thresholds."""
@@ -202,7 +221,7 @@ class TestChronicApproachHistoricScan:
         learner_floor2 = AdaptiveLearner(heating_type="floor_hydronic", chronic_approach_historic_scan=True)
         learner_floor2.restore_from_dict(state_floor)
         assert learner_floor2._undershoot_detector._consecutive_failures == 6
-        assert learner_floor2._undershoot_detector.should_adjust_ki(cycles_completed=6)
+        assert learner_floor2._undershoot_detector.should_adjust_ki(cycles_completed=6, **AT_BASELINE)
 
         # Forced air: 6 cycles minimum for learning, 2 consecutive failures threshold
         learner_forced = AdaptiveLearner(heating_type="forced_air")
@@ -223,4 +242,4 @@ class TestChronicApproachHistoricScan:
         learner_forced2 = AdaptiveLearner(heating_type="forced_air", chronic_approach_historic_scan=True)
         learner_forced2.restore_from_dict(state_forced)
         assert learner_forced2._undershoot_detector._consecutive_failures == 6
-        assert learner_forced2._undershoot_detector.should_adjust_ki(cycles_completed=6)
+        assert learner_forced2._undershoot_detector.should_adjust_ki(cycles_completed=6, **AT_BASELINE)

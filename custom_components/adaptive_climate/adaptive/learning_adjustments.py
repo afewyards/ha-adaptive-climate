@@ -479,13 +479,14 @@ def perform_historic_scan(cycle_history: list, undershoot_detector: UndershootDe
         undershoot_detector.add_cycle(cycle, cycle_duration_minutes)
 
     cycles_completed = len(cycle_history)
-    if undershoot_detector.should_adjust_ki(cycles_completed):
+    # Current and physics Ki are not known yet at restore, so the Ki cap is checked when the boost applies
+    if not undershoot_detector._in_cooldown() and undershoot_detector._check_cycle_mode(cycles_completed):
         _LOGGER.warning(
             "Historic scan detected chronic approach pattern: %d consecutive failures",
             undershoot_detector._consecutive_failures,
         )
         _LOGGER.info(
-            "Chronic approach Ki adjustment will be recommended: %.3fx multiplier",
+            "Chronic approach Ki adjustment will be recommended: up to %.3fx multiplier",
             undershoot_detector.get_adjustment(),
         )
     else:

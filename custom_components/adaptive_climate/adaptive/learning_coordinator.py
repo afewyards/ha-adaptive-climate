@@ -19,7 +19,6 @@ from ..const import (
     MIN_CYCLES_FOR_LEARNING,
     MIN_ADJUSTMENT_INTERVAL,
     MIN_ADJUSTMENT_CYCLES,
-    MAX_UNDERSHOOT_KI_MULTIPLIER,
     MAX_CUMULATIVE_DRIFT_PCT,
     CONFIDENCE_INCREASE_PER_GOOD_CYCLE,
     CONVERGENCE_CONFIDENCE_HIGH,
@@ -376,6 +375,7 @@ def check_undershoot_adjustment(
 
     The 3x cap is measured against ``physics_ki`` (physics computed now) and, when the
     gain history still holds one, the last physics init/reset Ki; the lower wins.
+    Without either there is no boost.
 
     Returns the new Ki if an adjustment was applied, or None otherwise.
     """
@@ -406,14 +406,14 @@ def check_undershoot_adjustment(
 
     _LOGGER.info(
         "Undershoot detected: increasing Ki from %.4f to %.4f (%.1f%% increase, "
-        "time_below=%.1fh, thermal_debt=%.2f°C·h, consecutive_failures=%d, cumulative=%.2fx)",
+        "time_below=%.1fh, thermal_debt=%.2f°C·h, consecutive_failures=%d, baseline_ki=%.4f)",
         current_ki,
         new_ki,
         (multiplier - 1.0) * 100,
         learner._undershoot_detector.time_below_target / 3600.0,
         learner._undershoot_detector.thermal_debt,
         learner._undershoot_detector._consecutive_failures,
-        learner._undershoot_detector.cumulative_ki_multiplier,
+        physics_baseline_ki,
     )
 
     # Decrease confidence — persistent undershoot signals poor tuning
@@ -490,10 +490,6 @@ def apply_restored_state(learner: AdaptiveLearner, data: dict[str, Any]) -> None
         learner._undershoot_detector.time_below_target = undershoot_state.get("time_below_target", 0.0)
         learner._undershoot_detector.thermal_debt = undershoot_state.get("thermal_debt", 0.0)
         learner._undershoot_detector._consecutive_failures = undershoot_state.get("consecutive_failures", 0)
-        raw_cumulative = float(undershoot_state.get("cumulative_ki_multiplier", 1.0))
-        learner._undershoot_detector.cumulative_ki_multiplier = min(
-            MAX_UNDERSHOOT_KI_MULTIPLIER, max(1.0, raw_cumulative)
-        )
         last_adj_raw = undershoot_state.get("last_adjustment_time")
         if isinstance(last_adj_raw, str):
             try:

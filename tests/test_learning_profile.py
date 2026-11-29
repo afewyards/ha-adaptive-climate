@@ -152,15 +152,6 @@ def test_cycle_failures_matches_confidence_update():
         assert (learner.get_convergence_confidence() > before) == (not failed)
 
 
-def test_ki_boost_capped_only_at_the_raw_cap():
-    learner = make_learner()
-    for multiplier in (1.0, 1.728, 2.996):
-        learner.undershoot_detector.cumulative_ki_multiplier = multiplier
-        assert not {"ki_boost", "ki_boost_capped"} & profile(learner).keys()
-    learner.undershoot_detector.cumulative_ki_multiplier = 3.0
-    assert profile(learner)["ki_boost_capped"] is True
-
-
 def tuned_learner(cycles=10):
     learner = make_learner(cycles=[c(0.1, 20)] * cycles)
     learner.set_physics_baseline(1.0, 0.01, 10.0)
@@ -354,6 +345,17 @@ def test_gains_physics_is_what_a_reset_would_set():
     d = build_learning_diagnosis(t, tuned_learner())
     assert d["gains_physics"] == {"kp": round(kp, 2), "ki": round(ki, 4), "kd": round(kd, 2)}
     assert "gains_physics" not in build_learning_diagnosis(thermostat(), tuned_learner())
+
+
+def test_ki_boost_capped_at_3x_physics_ki():
+    t = thermostat(_area_m2=20.0)
+    physics_ki = calculate_physics_gains(t)[2]
+    for ratio in (1.0, 2.996):
+        t._ki = physics_ki * ratio
+        assert "ki_boost_capped" not in build_learning_diagnosis(t, tuned_learner())
+    t._ki = physics_ki * 3.0
+    assert build_learning_diagnosis(t, tuned_learner())["ki_boost_capped"] is True
+    assert "ki_boost_capped" not in build_learning_diagnosis(thermostat(_ki=1.0), tuned_learner())
 
 
 def gate(learner):

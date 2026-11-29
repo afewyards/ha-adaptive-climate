@@ -955,7 +955,7 @@ UNDERSHOOT_THRESHOLDS: dict[HeatingType, dict[str, float]] = {
     },
 }
 
-# Maximum cumulative Ki multiplier from undershoot detection (safety cap)
+# Undershoot boosts may not raise Ki past this multiple of the physics baseline Ki (safety cap)
 MAX_UNDERSHOOT_KI_MULTIPLIER = 3.0
 
 # Output at or above this fraction of its maximum is saturated: more Ki cannot help

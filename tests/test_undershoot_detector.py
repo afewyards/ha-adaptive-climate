@@ -19,6 +19,9 @@ from custom_components.adaptive_climate.const import (
 )
 
 
+AT_BASELINE = {"current_ki": 0.01, "physics_baseline_ki": 0.01}
+
+
 @pytest.fixture
 def detector():
     """Create a detector for floor_hydronic heating."""
@@ -123,14 +126,12 @@ class TestResetOnOvershoot:
         assert detector.thermal_debt == 0.0
 
     def test_resets_preserve_other_state(self, detector):
-        """Test that reset doesn't affect cumulative multiplier or cooldown."""
-        detector.cumulative_ki_multiplier = 1.3
+        """Test that reset doesn't affect the cooldown."""
         detector.last_adjustment_time = datetime.now(timezone.utc)
 
         # Trigger reset
         detector.update(temp=20.5, setpoint=20.0, dt_seconds=60.0, cold_tolerance=0.5)
 
-        assert detector.cumulative_ki_multiplier == 1.3
         assert detector.last_adjustment_time is not None
 
 
@@ -271,13 +272,13 @@ class TestCooldownEnforcement:
         detector.update(temp=18.0, setpoint=20.0, dt_seconds=14400.0, cold_tolerance=0.5)
 
         # Should be ready to adjust
-        assert detector.should_adjust_ki(cycles_completed=0) is True
+        assert detector.should_adjust_ki(cycles_completed=0, **AT_BASELINE) is True
 
         # Apply adjustment
         detector.apply_adjustment()
 
         # Immediately check again - should be in cooldown
-        assert detector.should_adjust_ki(cycles_completed=0) is False
+        assert detector.should_adjust_ki(cycles_completed=0, **AT_BASELINE) is False
 
     @patch("custom_components.adaptive_climate.adaptive.undershoot_detector.dt_util.utcnow")
     def test_can_adjust_after_cooldown_expires(self, mock_utcnow, detector):
@@ -294,88 +295,39 @@ class TestCooldownEnforcement:
 
         # Still in cooldown (24h for floor_hydronic)
         mock_utcnow.return_value = base_time + timedelta(hours=23)
-        assert detector.should_adjust_ki(cycles_completed=0) is False
+        assert detector.should_adjust_ki(cycles_completed=0, **AT_BASELINE) is False
 
         # After cooldown expires
         mock_utcnow.return_value = base_time + timedelta(hours=25)
-        assert detector.should_adjust_ki(cycles_completed=0) is True
+        assert detector.should_adjust_ki(cycles_completed=0, **AT_BASELINE) is True
 
 
-class TestCumulativeKiCap:
-    """Test cumulative Ki multiplier cap (fallback path without physics baseline)."""
+class TestNoBaselineNoBoost:
+    """The Ki/physics ratio is the only cap, so a boost needs both gains."""
 
-    def test_respects_cumulative_cap(self, detector):
-        """Test that cumulative multiplier cannot exceed MAX_UNDERSHOOT_KI_MULTIPLIER."""
-        detector.cumulative_ki_multiplier = 2.8
-
-        # Trigger adjustment conditions
-        # Use small error (0.6) to accumulate time but not debt
-        detector.update(temp=18.9, setpoint=20.0, dt_seconds=3600.0, cold_tolerance=0.5)
-
-        # Should not adjust - cumulative multiplier approaching cap (2.8 * 1.15 = 3.22 > 3.0)
-        assert detector.should_adjust_ki(cycles_completed=0) is False
-
-    def test_blocks_adjustment_at_cap(self, detector):
-        """Test that adjustment is blocked when at cap."""
-        detector.cumulative_ki_multiplier = MAX_UNDERSHOOT_KI_MULTIPLIER
-
-        # Trigger adjustment conditions
+    @pytest.mark.parametrize(
+        "current_ki, physics_baseline_ki",
+        [(None, None), (0.01, None), (None, 0.01), (0.01, 0.0), (0.01, -0.01)],
+    )
+    def test_blocked_without_baseline(self, detector, current_ki, physics_baseline_ki):
         detector.update(temp=18.0, setpoint=20.0, dt_seconds=14400.0, cold_tolerance=0.5)
 
-        # Should not adjust - at cap
-        assert detector.should_adjust_ki(cycles_completed=0) is False
+        assert (
+            detector.should_adjust_ki(
+                cycles_completed=0, current_ki=current_ki, physics_baseline_ki=physics_baseline_ki
+            )
+            is False
+        )
+        assert detector.should_adjust_ki(cycles_completed=0, **AT_BASELINE) is True
 
-    def test_noop_gate_blocks_near_cap(self, detector):
-        """H14: effective multiplier ≤ 1.001 → should_adjust_ki returns False (no-op gate).
-
-        When cumulative is just below 3.0 (floating-point), get_adjustment() returns
-        a value barely above 1.0.  Applying that would record cooldown and reset state
-        with zero actual Ki benefit.  The gate prevents this.
-        """
-        # Set cumulative to just under cap so effective multiplier ≈ 1.0
-        # cumulative = 2.9999 → max_allowed = 3.0 / 2.9999 ≈ 1.0000333
-        detector.cumulative_ki_multiplier = 2.9999
-
-        # Build up enough undershoot to otherwise trigger
+    def test_noop_gate_blocks_just_under_cap(self, detector):
+        """Just under the cap the multiplier is ~1.0; that must not start a cooldown."""
         detector.update(temp=18.0, setpoint=20.0, dt_seconds=14400.0, cold_tolerance=0.5)
 
-        # H14 gate: effective_multiplier ≈ 1.0003 ≤ 1.001 → blocked
-        assert detector.should_adjust_ki(cycles_completed=0) is False
+        assert detector.should_adjust_ki(cycles_completed=0, current_ki=0.029999, physics_baseline_ki=0.01) is False
 
-    def test_negative_cumulative_self_heals_on_apply(self, detector):
-        """C08: a corrupt persisted negative cumulative is self-healed by apply_adjustment.
-
-        Without the clamp, cumulative * ki_multiplier could produce a negative
-        cumulative (if max_allowed was negative) and permanently break the >= cap gate.
-        The H14 gate blocks *should_adjust_ki* when cumulative is negative, but
-        apply_adjustment can still be called directly (e.g. from tests or legacy code),
-        so it must self-heal regardless.
-        """
-        # Simulate a corrupt restore (negative cumulative)
-        detector.cumulative_ki_multiplier = -0.5
-
-        # Call apply_adjustment directly (bypassing should_adjust_ki gate)
-        # C08 clamp: multiplier = max(1.0, get_adjustment()) — avoids negative product
-        detector.apply_adjustment()
-
-        # Cumulative must be ≥ 1.0 after apply (self-healed)
-        assert detector.cumulative_ki_multiplier >= 1.0
-        # And must not exceed cap
-        assert detector.cumulative_ki_multiplier <= MAX_UNDERSHOOT_KI_MULTIPLIER
-
-    def test_overshooting_cumulative_clamped_on_apply(self, detector):
-        """C08: cumulative is clamped to MAX_UNDERSHOOT_KI_MULTIPLIER even when product overshoots."""
-        # Set cumulative slightly below cap
-        detector.cumulative_ki_multiplier = 2.9
-
-        # Build undershoot — effective multiplier = min(1.20, 3.0/2.9) ≈ 1.034
-        detector.update(temp=18.0, setpoint=20.0, dt_seconds=14400.0, cold_tolerance=0.5)
-        # Note: H14 gate passes because 1.034 > 1.001
-
-        detector.apply_adjustment()
-
-        # Result clamped at MAX regardless of product
-        assert detector.cumulative_ki_multiplier <= MAX_UNDERSHOOT_KI_MULTIPLIER
+    def test_apply_never_lowers_ki_above_cap(self, detector):
+        assert detector.apply_adjustment(current_ki=0.045, physics_baseline_ki=0.01) == 1.0
 
 
 class TestPhysicsBasedKiCap:
@@ -411,28 +363,6 @@ class TestPhysicsBasedKiCap:
             is True
         )
 
-    def test_physics_cap_ignores_stale_cumulative_multiplier(self, detector):
-        """Test that physics cap works correctly even with wrong cumulative_ki_multiplier."""
-        # Accumulate undershoot conditions
-        detector.update(temp=18.0, setpoint=20.0, dt_seconds=14400.0, cold_tolerance=0.5)
-
-        # Simulate the bug: cumulative_ki_multiplier reset to 1.0 on restart,
-        # but actual Ki is 4.5x the physics baseline (should be blocked)
-        detector.cumulative_ki_multiplier = 1.0  # Wrong value (e.g. after restart)
-
-        # Without physics params: would wrongly allow boost (cumulative=1.0 < 3.0)
-        assert detector.should_adjust_ki(cycles_completed=0) is True  # Fallback path allows it
-
-        # With physics params: correctly blocks the boost (4.5x >= 3.0 cap)
-        assert (
-            detector.should_adjust_ki(
-                cycles_completed=0,
-                current_ki=0.045,  # 4.5x actual
-                physics_baseline_ki=0.01,
-            )
-            is False
-        )
-
     def test_get_adjustment_uses_physics_cap(self, detector):
         """Test that get_adjustment uses physics-based cap when params are provided."""
         # current_ki=0.028, baseline=0.01 -> actual_ratio=2.8
@@ -460,21 +390,6 @@ class TestPhysicsBasedKiCap:
         result = detector.apply_adjustment(current_ki=0.028, physics_baseline_ki=0.01)
         assert result == pytest.approx(expected_multiplier, abs=0.001)
 
-    def test_physics_cap_with_zero_baseline_falls_back_to_cumulative(self, detector):
-        """Test that zero physics_baseline_ki falls back to cumulative tracking."""
-        # Accumulate undershoot conditions
-        detector.update(temp=18.0, setpoint=20.0, dt_seconds=14400.0, cold_tolerance=0.5)
-
-        # Zero baseline should use cumulative fallback (cumulative=1.0 < 3.0 -> allows)
-        assert (
-            detector.should_adjust_ki(
-                cycles_completed=0,
-                current_ki=0.05,
-                physics_baseline_ki=0.0,  # Zero baseline -> fallback
-            )
-            is True
-        )
-
 
 class TestShouldAdjustWithCompletedCycles:
     """Test that adjustment is blocked when cycles have completed (without severe undershoot)."""
@@ -487,15 +402,15 @@ class TestShouldAdjustWithCompletedCycles:
         detector.update(temp=19.4, setpoint=20.0, dt_seconds=14400.0, cold_tolerance=0.5)
 
         # Should adjust with no completed cycles
-        assert detector.should_adjust_ki(cycles_completed=0) is True
+        assert detector.should_adjust_ki(cycles_completed=0, **AT_BASELINE) is True
 
         # Should still adjust with cycles < MIN_CYCLES_FOR_LEARNING
-        assert detector.should_adjust_ki(cycles_completed=1) is True
-        assert detector.should_adjust_ki(cycles_completed=5) is True
+        assert detector.should_adjust_ki(cycles_completed=1, **AT_BASELINE) is True
+        assert detector.should_adjust_ki(cycles_completed=5, **AT_BASELINE) is True
 
         # Should NOT adjust with cycles >= MIN_CYCLES_FOR_LEARNING (normal learning takes over)
-        assert detector.should_adjust_ki(cycles_completed=MIN_CYCLES_FOR_LEARNING) is False
-        assert detector.should_adjust_ki(cycles_completed=15) is False
+        assert detector.should_adjust_ki(cycles_completed=MIN_CYCLES_FOR_LEARNING, **AT_BASELINE) is False
+        assert detector.should_adjust_ki(cycles_completed=15, **AT_BASELINE) is False
 
 
 class TestShouldAdjustTimeThreshold:
@@ -513,13 +428,13 @@ class TestShouldAdjustTimeThreshold:
         # First large step: 10000s below target
         # time=10000 < 14400 threshold; debt=0.51*(10000/3600)≈1.42 < 2.0 threshold → False
         detector.update(temp=temp, setpoint=20.0, dt_seconds=10000.0, cold_tolerance=0.5)
-        assert detector.should_adjust_ki(cycles_completed=0) is False
+        assert detector.should_adjust_ki(cycles_completed=0, **AT_BASELINE) is False
 
         # Second large step: another 10000s → accumulated time and debt exceed thresholds
         # time ≈ 10000*exp(-10000/14400)+10000 ≈ 14997 > 14400 threshold
         # debt ≈ 1.42*exp(-10000/14400)+1.42 ≈ 2.13 > 2.0 threshold
         detector.update(temp=temp, setpoint=20.0, dt_seconds=10000.0, cold_tolerance=0.5)
-        assert detector.should_adjust_ki(cycles_completed=0) is True
+        assert detector.should_adjust_ki(cycles_completed=0, **AT_BASELINE) is True
 
     def test_forced_air_has_shorter_threshold(self, forced_air_detector):
         """Test that forced_air has a shorter time threshold."""
@@ -531,7 +446,7 @@ class TestShouldAdjustTimeThreshold:
 
         # Should trigger at 2700s
         forced_air_detector.update(temp=18.0, setpoint=20.0, dt_seconds=2700.0, cold_tolerance=0.5)
-        assert forced_air_detector.should_adjust_ki(cycles_completed=0) is True
+        assert forced_air_detector.should_adjust_ki(cycles_completed=0, **AT_BASELINE) is True
 
 
 class TestShouldAdjustDebtThreshold:
@@ -542,11 +457,11 @@ class TestShouldAdjustDebtThreshold:
         # Floor hydronic debt threshold: 2.0 °C·h
         # Just below threshold: error=1.9°C for 1h -> 1.9 °C·h
         detector.update(temp=18.1, setpoint=20.0, dt_seconds=3600.0, cold_tolerance=0.5)
-        assert detector.should_adjust_ki(cycles_completed=0) is False
+        assert detector.should_adjust_ki(cycles_completed=0, **AT_BASELINE) is False
 
         # Exceed threshold: add error=2.0°C for 0.1h -> total 2.1 °C·h
         detector.update(temp=18.0, setpoint=20.0, dt_seconds=360.0, cold_tolerance=0.5)
-        assert detector.should_adjust_ki(cycles_completed=0) is True
+        assert detector.should_adjust_ki(cycles_completed=0, **AT_BASELINE) is True
 
     def test_forced_air_has_lower_debt_threshold(self, forced_air_detector):
         """Test that forced_air has a lower debt threshold."""
@@ -558,7 +473,7 @@ class TestShouldAdjustDebtThreshold:
 
         # Should trigger at 0.5 °C·h: error=1.0°C for 0.5h
         forced_air_detector.update(temp=19.0, setpoint=20.0, dt_seconds=1800.0, cold_tolerance=0.5)
-        assert forced_air_detector.should_adjust_ki(cycles_completed=0) is True
+        assert forced_air_detector.should_adjust_ki(cycles_completed=0, **AT_BASELINE) is True
 
 
 class TestPartialDebtResetAfterAdjustment:
@@ -591,7 +506,7 @@ class TestPartialDebtResetAfterAdjustment:
 
 
 class TestGetAdjustmentRespectsCap:
-    """Test that get_adjustment clamps to respect cumulative cap."""
+    """Test that get_adjustment clamps to respect the Ki ratio cap."""
 
     def test_returns_configured_multiplier_when_safe(self, detector):
         """Test that full multiplier is returned when below cap."""
@@ -600,39 +515,13 @@ class TestGetAdjustmentRespectsCap:
 
         assert detector.get_adjustment() == expected
 
-    def test_clamps_multiplier_near_cap(self, detector):
-        """Test that multiplier is clamped when approaching cap."""
-        # Set cumulative to 2.7 (close to cap of 3.0)
-        detector.cumulative_ki_multiplier = 2.7
-
-        # Max allowed = 3.0 / 2.7 = 1.111
-        # Configured = 1.15
-        # Should return min(1.15, 1.111) = 1.111
-        multiplier = detector.get_adjustment()
-        expected = MAX_UNDERSHOOT_KI_MULTIPLIER / 2.7
-
-        assert multiplier == pytest.approx(expected, abs=0.001)
-
     def test_clamps_multiplier_at_cap(self, detector):
-        """Test that multiplier is 1.0 when at cap."""
-        detector.cumulative_ki_multiplier = MAX_UNDERSHOOT_KI_MULTIPLIER
-
-        # Max allowed = 3.0 / 3.0 = 1.0
-        assert detector.get_adjustment() == pytest.approx(1.0, abs=0.001)
+        """Test that multiplier is 1.0 when Ki is at the cap."""
+        assert detector.get_adjustment(current_ki=0.03, physics_baseline_ki=0.01) == pytest.approx(1.0, abs=0.001)
 
 
 class TestApplyAdjustment:
     """Test the apply_adjustment method updates state correctly."""
-
-    def test_updates_cumulative_multiplier(self, detector):
-        """Test that cumulative multiplier is updated."""
-        initial_cumulative = detector.cumulative_ki_multiplier
-        multiplier = detector.get_adjustment()
-
-        detector.apply_adjustment()
-
-        expected = initial_cumulative * multiplier
-        assert detector.cumulative_ki_multiplier == pytest.approx(expected, abs=0.001)
 
     def test_records_adjustment_time(self, detector):
         """Test that adjustment time is recorded as wall-clock datetime for cooldown."""
@@ -707,10 +596,10 @@ class TestDifferentHeatingTypes:
         forced.update(temp=18.5, setpoint=20.0, dt_seconds=3600.0, cold_tolerance=0.5)
 
         # Forced air should trigger (1.5 °C·h > 0.5 threshold)
-        assert forced.should_adjust_ki(cycles_completed=0) is True
+        assert forced.should_adjust_ki(cycles_completed=0, **AT_BASELINE) is True
 
         # Floor hydronic should not (1.5 °C·h < 2.0 threshold)
-        assert floor.should_adjust_ki(cycles_completed=0) is False
+        assert floor.should_adjust_ki(cycles_completed=0, **AT_BASELINE) is False
 
 
 class TestEdgeCases:
@@ -774,9 +663,9 @@ class TestPersistentUndershootMode:
         assert detector.thermal_debt >= severe_threshold
 
         # Should adjust even with many cycles completed (persistent mode)
-        assert detector.should_adjust_ki(cycles_completed=MIN_CYCLES_FOR_LEARNING) is True
-        assert detector.should_adjust_ki(cycles_completed=15) is True
-        assert detector.should_adjust_ki(cycles_completed=100) is True
+        assert detector.should_adjust_ki(cycles_completed=MIN_CYCLES_FOR_LEARNING, **AT_BASELINE) is True
+        assert detector.should_adjust_ki(cycles_completed=15, **AT_BASELINE) is True
+        assert detector.should_adjust_ki(cycles_completed=100, **AT_BASELINE) is True
 
     def test_moderate_undershoot_blocked_after_min_cycles(self, detector):
         """Test that moderate undershoot (< 2x threshold) is blocked after MIN_CYCLES."""
@@ -790,11 +679,11 @@ class TestPersistentUndershootMode:
         assert detector.thermal_debt < severe_threshold
 
         # Should adjust with fewer cycles
-        assert detector.should_adjust_ki(cycles_completed=0) is True
-        assert detector.should_adjust_ki(cycles_completed=5) is True
+        assert detector.should_adjust_ki(cycles_completed=0, **AT_BASELINE) is True
+        assert detector.should_adjust_ki(cycles_completed=5, **AT_BASELINE) is True
 
         # Should NOT adjust after MIN_CYCLES - normal learning takes over
-        assert detector.should_adjust_ki(cycles_completed=MIN_CYCLES_FOR_LEARNING) is False
+        assert detector.should_adjust_ki(cycles_completed=MIN_CYCLES_FOR_LEARNING, **AT_BASELINE) is False
 
     def test_severe_undershoot_boundary(self, detector):
         """Test behavior at exact severe undershoot boundary."""
@@ -807,13 +696,13 @@ class TestPersistentUndershootMode:
         detector.time_below_target = 14400.0  # 4h - meets time threshold
 
         # Should NOT adjust at MIN_CYCLES (not severe enough)
-        assert detector.should_adjust_ki(cycles_completed=MIN_CYCLES_FOR_LEARNING) is False
+        assert detector.should_adjust_ki(cycles_completed=MIN_CYCLES_FOR_LEARNING, **AT_BASELINE) is False
 
         # Reach severe threshold
         detector.thermal_debt = severe_threshold
 
         # Should adjust now
-        assert detector.should_adjust_ki(cycles_completed=MIN_CYCLES_FOR_LEARNING) is True
+        assert detector.should_adjust_ki(cycles_completed=MIN_CYCLES_FOR_LEARNING, **AT_BASELINE) is True
 
     def test_severe_undershoot_respects_cooldown(self, detector):
         """Test that severe undershoot still respects cooldown period."""
@@ -821,22 +710,19 @@ class TestPersistentUndershootMode:
         detector.update(temp=16.0, setpoint=20.0, dt_seconds=3600.0, cold_tolerance=0.5)
 
         # Apply first adjustment
-        assert detector.should_adjust_ki(cycles_completed=15) is True
+        assert detector.should_adjust_ki(cycles_completed=15, **AT_BASELINE) is True
         detector.apply_adjustment()
 
         # Should be in cooldown now
-        assert detector.should_adjust_ki(cycles_completed=15) is False
+        assert detector.should_adjust_ki(cycles_completed=15, **AT_BASELINE) is False
 
-    def test_severe_undershoot_respects_cumulative_cap(self, detector):
-        """Test that severe undershoot still respects cumulative Ki cap."""
+    def test_severe_undershoot_respects_ki_cap(self, detector):
+        """Test that severe undershoot still respects the Ki ratio cap."""
         # Accumulate severe undershoot
         detector.update(temp=16.0, setpoint=20.0, dt_seconds=3600.0, cold_tolerance=0.5)
 
-        # Set cumulative multiplier at cap
-        detector.cumulative_ki_multiplier = MAX_UNDERSHOOT_KI_MULTIPLIER
-
         # Should NOT adjust - at cap even with severe undershoot
-        assert detector.should_adjust_ki(cycles_completed=15) is False
+        assert detector.should_adjust_ki(cycles_completed=15, current_ki=0.03, physics_baseline_ki=0.01) is False
 
     def test_catch22_scenario(self, detector):
         """Test the catch-22 scenario: many cycles, persistent severe undershoot.
@@ -863,7 +749,7 @@ class TestPersistentUndershootMode:
         )
 
         # With 15 completed cycles + severe undershoot → realtime gate is bypassed → True
-        assert detector.should_adjust_ki(cycles_completed=15) is True
+        assert detector.should_adjust_ki(cycles_completed=15, **AT_BASELINE) is True
 
         # Apply adjustment and verify multiplier
         multiplier = detector.apply_adjustment()
@@ -883,7 +769,7 @@ class TestPersistentUndershootMode:
         detector.update(temp=18.0, setpoint=20.0, dt_seconds=1800.0, cold_tolerance=0.5)
 
         # Should trigger persistent mode
-        assert detector.should_adjust_ki(cycles_completed=15) is True
+        assert detector.should_adjust_ki(cycles_completed=15, **AT_BASELINE) is True
 
 
 class TestCycleModeDetection:
@@ -991,7 +877,7 @@ class TestCycleModeDetection:
             detector.add_cycle(cycle, cycle_duration_minutes=thresholds["min_cycle_duration"] + 5)
 
         # Should be ready to adjust after MIN_CYCLES_FOR_LEARNING
-        assert detector.should_adjust_ki(cycles_completed=MIN_CYCLES_FOR_LEARNING) is True
+        assert detector.should_adjust_ki(cycles_completed=MIN_CYCLES_FOR_LEARNING, **AT_BASELINE) is True
 
     def test_cycle_mode_ignores_short_duration_cycles(self, detector):
         """Test that cycles shorter than min_duration are ignored."""
@@ -1011,7 +897,7 @@ class TestCycleModeDetection:
 
         # Should NOT trigger - all cycles too short
         assert detector._consecutive_failures == 0
-        assert detector.should_adjust_ki(cycles_completed=0) is False
+        assert detector.should_adjust_ki(cycles_completed=0, **AT_BASELINE) is False
 
     def test_cycle_mode_ignores_low_undershoot(self, detector):
         """Test that cycles with undershoot below threshold are ignored."""
@@ -1031,7 +917,7 @@ class TestCycleModeDetection:
 
         # Should NOT trigger - undershoot too small
         assert detector._consecutive_failures == 0
-        assert detector.should_adjust_ki(cycles_completed=0) is False
+        assert detector.should_adjust_ki(cycles_completed=0, **AT_BASELINE) is False
 
     def test_cycle_mode_requires_consecutive_failures(self, detector):
         """Test that pattern requires CONSECUTIVE failures (no successful cycles in between)."""
@@ -1064,7 +950,7 @@ class TestCycleModeDetection:
         # Should never trigger - no consecutive sequence of 4
         # After alternating, the last cycle is successful (i=7), so counter resets to 0
         assert detector._consecutive_failures == 0
-        assert detector.should_adjust_ki(cycles_completed=MIN_CYCLES_FOR_LEARNING) is False
+        assert detector.should_adjust_ki(cycles_completed=MIN_CYCLES_FOR_LEARNING, **AT_BASELINE) is False
 
     def test_cycle_mode_forced_air_requires_fewer_cycles(self, forced_air_detector):
         """Test that forced_air requires only 2 consecutive failures."""
@@ -1083,7 +969,7 @@ class TestCycleModeDetection:
             forced_air_detector.add_cycle(cycle, cycle_duration_minutes=thresholds["min_cycle_duration"] + 5)
 
         # Should trigger with just 2 cycles after MIN_CYCLES_FOR_LEARNING
-        assert forced_air_detector.should_adjust_ki(cycles_completed=MIN_CYCLES_FOR_LEARNING) is True
+        assert forced_air_detector.should_adjust_ki(cycles_completed=MIN_CYCLES_FOR_LEARNING, **AT_BASELINE) is True
 
     def test_cycle_mode_shares_cooldown_with_realtime(self, detector):
         """Test that cycle mode and real-time mode share the same cooldown."""
@@ -1091,7 +977,7 @@ class TestCycleModeDetection:
 
         # Trigger adjustment via real-time mode
         detector.update(temp=18.0, setpoint=20.0, dt_seconds=14400.0, cold_tolerance=0.5)
-        assert detector.should_adjust_ki(cycles_completed=0) is True
+        assert detector.should_adjust_ki(cycles_completed=0, **AT_BASELINE) is True
         detector.apply_adjustment()
 
         # Try to trigger via cycle mode
@@ -1107,13 +993,10 @@ class TestCycleModeDetection:
             detector.add_cycle(cycle, cycle_duration_minutes=thresholds["min_cycle_duration"] + 5)
 
         # Should be blocked by cooldown
-        assert detector.should_adjust_ki(cycles_completed=0) is False
+        assert detector.should_adjust_ki(cycles_completed=0, **AT_BASELINE) is False
 
-    def test_cycle_mode_shares_cumulative_cap_with_realtime(self, detector):
-        """Test that cycle mode and real-time mode share the same cumulative Ki cap."""
-        # Set cumulative multiplier at cap
-        detector.cumulative_ki_multiplier = MAX_UNDERSHOOT_KI_MULTIPLIER
-
+    def test_cycle_mode_shares_ki_cap_with_realtime(self, detector):
+        """Test that cycle mode and real-time mode share the same Ki ratio cap."""
         # Try to trigger via cycle mode
         thresholds = UNDERSHOOT_THRESHOLDS[HeatingType.FLOOR_HYDRONIC]
         for _ in range(4):
@@ -1128,7 +1011,12 @@ class TestCycleModeDetection:
             detector.add_cycle(cycle, cycle_duration_minutes=thresholds["min_cycle_duration"] + 5)
 
         # Should be blocked by cap
-        assert detector.should_adjust_ki(cycles_completed=0) is False
+        assert (
+            detector.should_adjust_ki(
+                cycles_completed=MIN_CYCLES_FOR_LEARNING, current_ki=0.03, physics_baseline_ki=0.01
+            )
+            is False
+        )
 
     def test_cycle_mode_get_adjustment_returns_chronic_approach_multiplier(self, detector):
         """Test that get_adjustment returns the chronic approach multiplier when triggered by cycles."""
@@ -1150,28 +1038,6 @@ class TestCycleModeDetection:
         multiplier = detector.get_adjustment()
         assert multiplier == pytest.approx(thresholds["ki_multiplier"], abs=0.001)
 
-    def test_cycle_mode_apply_adjustment_updates_cumulative(self, detector):
-        """Test that applying cycle mode adjustment updates cumulative multiplier."""
-        thresholds = UNDERSHOOT_THRESHOLDS[HeatingType.FLOOR_HYDRONIC]
-
-        # Trigger via cycle mode
-        for _ in range(4):
-            cycle = CycleMetrics(
-                rise_time=None,
-                settling_time=None,
-                undershoot=thresholds["undershoot_threshold"] + 0.1,
-                overshoot=None,
-                inter_cycle_drift=0.0,
-                settling_mae=0.0,
-            )
-            detector.add_cycle(cycle, cycle_duration_minutes=thresholds["min_cycle_duration"] + 5)
-
-        initial_cumulative = detector.cumulative_ki_multiplier
-        detector.apply_adjustment()
-
-        expected_cumulative = initial_cumulative * thresholds["ki_multiplier"]
-        assert detector.cumulative_ki_multiplier == pytest.approx(expected_cumulative, abs=0.001)
-
     def test_cycle_mode_with_no_duration_accepts_cycles(self, detector):
         """Test that cycles without duration parameter (None) are accepted."""
         thresholds = UNDERSHOOT_THRESHOLDS[HeatingType.FLOOR_HYDRONIC]
@@ -1191,4 +1057,4 @@ class TestCycleModeDetection:
         # Cycles should be accepted (counter increments)
         assert detector._consecutive_failures == 4
         # Should trigger after MIN_CYCLES_FOR_LEARNING
-        assert detector.should_adjust_ki(cycles_completed=MIN_CYCLES_FOR_LEARNING) is True
+        assert detector.should_adjust_ki(cycles_completed=MIN_CYCLES_FOR_LEARNING, **AT_BASELINE) is True

@@ -39,11 +39,14 @@ ConfidenceTracker (confidence.py):
   _cooling_cycle_count            | int   | NO      | Derived from len(history) on restore
 
 UndershootDetector (undershoot_detector.py):
-  cumulative_ki_multiplier | float    | YES v6+ | clamped [1.0, MAX] on restore
+  cumulative_ki_multiplier | float    | NO v13+ | Dropped in v13 migration; Ki/physics ratio is the cap
   last_adjustment_time     | datetime | YES v8+ | ISO-8601; monotonic float → None in v10 migr
   _time_below_target       | float s  | YES v6+ |
   _thermal_debt            | float °C·h | YES v6+ |
   _consecutive_failures    | int      | YES v8+ |
+  _armed / _last_setpoint  | bool/°C  | NO      | Armed after restore; restored debt keeps counting
+  _disarmed_seconds        | float s  | NO      |
+  _disarmed_since_cycle    | bool     | NO      |
   _heating_rate_learner    | object   | NO      | Wired externally after restore
 
 ValidationManager (validation.py):
@@ -80,7 +83,7 @@ from .heating_rate_learner import HeatingRateLearner
 _LOGGER = logging.getLogger(__name__)
 
 # Current serialization format version
-CURRENT_VERSION = 12
+CURRENT_VERSION = 13
 
 
 def serialize_cycle(cycle: CycleMetrics) -> dict[str, Any]:
@@ -124,7 +127,7 @@ def learner_to_dict(
     heating_rate_learner: HeatingRateLearner | None = None,
     last_seasonal_shift: datetime | None = None,
 ) -> dict[str, Any]:
-    """Serialize AdaptiveLearner state to a dictionary in v12 format.
+    """Serialize AdaptiveLearner state to a dictionary in v13 format.
 
     Args:
         heating_cycle_history: List of heating cycle metrics
@@ -142,7 +145,7 @@ def learner_to_dict(
         last_seasonal_shift: Timestamp of last detected seasonal shift for auto-apply cooldown
 
     Returns:
-        Dictionary containing v12 structure with last_seasonal_shift
+        Dictionary containing v13 structure with last_seasonal_shift
 
     Note:
         pid_history is no longer managed by AdaptiveLearner - it's now owned by PIDGainsManager.
@@ -158,7 +161,6 @@ def learner_to_dict(
         last_adj = undershoot_detector.last_adjustment_time
         last_adj_iso = last_adj.isoformat() if last_adj is not None else None
         undershoot_state = {
-            "cumulative_ki_multiplier": undershoot_detector.cumulative_ki_multiplier,
             "last_adjustment_time": last_adj_iso,
             "time_below_target": undershoot_detector._time_below_target,
             "thermal_debt": undershoot_detector._thermal_debt,
@@ -348,6 +350,27 @@ def _migrate_v11_to_v12(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+_NIGHTLY_STAMP_FIXED = datetime(2026, 11, 10, tzinfo=timezone.utc)
+
+
+def _migrate_v12_to_v13(data: dict[str, Any]) -> dict[str, Any]:
+    """Drop undershoot cumulative_ki_multiplier; clear a stale nightly last_adjustment_time.
+
+    Before v0.67.1 (2026-11-09) the nightly learning job stamped last_adjustment_time without
+    applying anything, which kept the auto-apply rate limit closed. A stamp from before the fix
+    with no auto-apply in either mode most likely comes from that job, so it is cleared once here.
+    """
+    (data.get("undershoot_detector") or {}).pop("cumulative_ki_multiplier", None)
+    if not any((data.get(mode) or {}).get("auto_apply_count") for mode in ("heating", "cooling")):
+        try:
+            if datetime.fromisoformat(data["last_adjustment_time"]) < _NIGHTLY_STAMP_FIXED:
+                data["last_adjustment_time"] = None
+        except (KeyError, TypeError, ValueError):
+            pass  # missing, unparsable or naive: leave it
+    data["format_version"] = 13
+    return data
+
+
 def _migrate(data: dict[str, Any]) -> dict[str, Any]:
     """Chain migrate data from stored version up to CURRENT_VERSION.
 
@@ -384,6 +407,7 @@ def _migrate(data: dict[str, Any]) -> dict[str, Any]:
         (9, _migrate_v9_to_v10),
         (10, _migrate_v10_to_v11),
         (11, _migrate_v11_to_v12),
+        (12, _migrate_v12_to_v13),
     ]
 
     for from_version, migrator in _steps:
@@ -412,7 +436,6 @@ def default_learner_state() -> dict[str, Any]:
         "consecutive_converged_cycles": 0,
         "pid_converged_for_ke": False,
         "undershoot_detector_state": {
-            "cumulative_ki_multiplier": 1.0,
             "last_adjustment_time": None,
             "time_below_target": 0.0,
             "thermal_debt": 0.0,
@@ -429,10 +452,10 @@ def default_learner_state() -> dict[str, Any]:
 
 
 def restore_learner_from_dict(data: dict[str, Any]) -> dict[str, Any]:
-    """Restore AdaptiveLearner state from v12 format dictionary.
+    """Restore AdaptiveLearner state from v13 format dictionary.
 
     Args:
-        data: Dictionary containing v12 (or earlier, auto-migrated) format data
+        data: Dictionary containing v13 (or earlier, auto-migrated) format data
 
     Returns:
         Dictionary with restored state containing:
@@ -534,7 +557,8 @@ def restore_learner_from_dict(data: dict[str, Any]) -> dict[str, Any]:
     pid_converged_for_ke = data.get("pid_converged_for_ke", False)
 
     _LOGGER.info(
-        "AdaptiveLearner state restored (v12): heating=%d cycles, cooling=%d cycles",
+        "AdaptiveLearner state restored (v%d): heating=%d cycles, cooling=%d cycles",
+        CURRENT_VERSION,
         len(heating_cycle_history),
         len(cooling_cycle_history),
     )

@@ -2827,7 +2827,7 @@ class TestAdaptiveLearnerRestoration:
         test_time = datetime(2024, 1, 15, 10, 30, 45, tzinfo=timezone.utc)
         data = {
             "format_version": 10,
-            "heating": {"cycle_history": [], "auto_apply_count": 0, "convergence_confidence": 0.0},
+            "heating": {"cycle_history": [], "auto_apply_count": 1, "convergence_confidence": 0.0},
             "cooling": {"cycle_history": [], "auto_apply_count": 0, "convergence_confidence": 0.0},
             "undershoot_detector": {},
             "contribution_tracker": {
@@ -4445,7 +4445,6 @@ class TestUndershootDetectorSerialization:
 
         # Simulate unified detector state (chronic approach fields now in UndershootDetector)
         learner._undershoot_detector._consecutive_failures = 3
-        learner._undershoot_detector.cumulative_ki_multiplier = 1.5
 
         result = learner.to_dict()
 
@@ -4453,8 +4452,8 @@ class TestUndershootDetectorSerialization:
         assert "undershoot_detector" in result
         detector_state = result["undershoot_detector"]
         assert detector_state["consecutive_failures"] == 3
-        assert detector_state["cumulative_ki_multiplier"] == 1.5
-        assert result["format_version"] == 12
+        assert "cumulative_ki_multiplier" not in detector_state
+        assert result["format_version"] == 13
 
     def test_serialize_undershoot_detector_empty_state(self):
         """Test to_dict serializes empty unified detector state (v10 format)."""
@@ -4466,8 +4465,7 @@ class TestUndershootDetectorSerialization:
         assert "undershoot_detector" in result
         detector_state = result["undershoot_detector"]
         assert detector_state["consecutive_failures"] == 0
-        assert detector_state["cumulative_ki_multiplier"] == 1.0
-        assert result["format_version"] == 12
+        assert result["format_version"] == 13
 
     def test_serialization_round_trip_with_undershoot_detector(self):
         """Test full serialization and restoration round-trip with unified detector state (v10)."""
@@ -4476,7 +4474,6 @@ class TestUndershootDetectorSerialization:
         # Set up state (all in unified detector now)
         learner1.add_cycle_metrics(CycleMetrics(overshoot=0.5, oscillations=1, settling_time=30.0))
         learner1._undershoot_detector._consecutive_failures = 4
-        learner1._undershoot_detector.cumulative_ki_multiplier = 1.8
         learner1._undershoot_detector._time_below_target = 200.0
         learner1._undershoot_detector._thermal_debt = 0.6
 
@@ -4489,7 +4486,6 @@ class TestUndershootDetectorSerialization:
 
         # Verify all unified detector state matches
         assert learner2._undershoot_detector._consecutive_failures == 4
-        assert learner2._undershoot_detector.cumulative_ki_multiplier == 1.8
         assert learner2._undershoot_detector.time_below_target == 200.0
         assert learner2._undershoot_detector.thermal_debt == 0.6
 

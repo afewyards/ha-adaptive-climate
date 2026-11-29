@@ -90,7 +90,7 @@ Exposed via `extra_state_attributes`. Structure: flat restoration fields + group
 | `recent` | - | One char per cycle, last 20, oldest first: `g` good, `p` poor |
 | `recent_fails` | count | Poor cycles in `recent` by cause (`undershoot`, `overshoot`, `settling`, `oscillation`, `rise_time`); a cycle counts once per failed cause; zero counts and an all-good strip leave it out |
 | `below` | count | Over the last 20 cycles that have a `heat_below` value: `over` failed on overshoot, `rest` the others, `over_with` / `rest_with` those where a room on the floor below was heating for 0.25 of the cycle or more; omitted when no cycle has a value |
-| `ki_boost_capped` | - | `true` when the cumulative undershoot Ki multiplier is at its 3.0× cap |
+| `ki_boost_capped` | - | `true` when Ki is at or above 3.0× the physics Ki (`gains_physics`), where undershoot boosts stop |
 | `gains` | - | `{kp, ki, kd}` in use now |
 | `gains_physics` | - | `{kp, ki, kd}` a `reset_pid_to_physics` would set now; omitted without `area_m2` |
 | `tune` | - | What heating auto-tune is waiting for (below); omitted in cooling mode |
@@ -138,7 +138,7 @@ Good and poor use the confidence rule. Whether a cycle counts as a recovery (whi
 - `cycle` - `state` (idle/heating/settling), `cycles_collected`, `cycles_required`
 - `preheat` - `heating_rate_learned` (°C/h), `observation_count`
 - `humidity` - `state` (normal/paused/stabilizing), `peak` (% humidity)
-- `undershoot` - `thermal_debt` (°C·min), `consecutive_failures`, `ki_boost_applied`
+- `undershoot` - `thermal_debt` (°C·min), `consecutive_failures`, `ki_boost_applied` (current Ki / physics Ki; left out without a room size)
 - `ke` - `observations`, `current_ke`
 - `pid` - `p_term`, `i_term`, `d_term`, `e_term`, `f_term` (all % control output)
 

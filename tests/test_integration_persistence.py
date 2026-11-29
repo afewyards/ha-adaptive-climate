@@ -195,7 +195,7 @@ class TestPersistenceVersionMigration:
                 "cumulative_ki_multiplier": 1.05,
                 "last_adjustment_time": None,
                 "time_below_target": 0.0,
-                "thermal_debt": 0.0,
+                "thermal_debt": 1.5,
                 "consecutive_failures": 0,
             },
             "heating_rate_learner": {},
@@ -223,7 +223,7 @@ class TestPersistenceVersionMigration:
         assert contribution_state["recovery_cycle_count"] == 3
 
         # Verify undershoot detector was restored
-        assert t.learner._undershoot_detector.cumulative_ki_multiplier == 1.05
+        assert t.learner._undershoot_detector.thermal_debt == 1.5
 
         # Verify heating_rate_learner initialized (empty since no data in payload)
         assert t.learner._heating_rate_learner.get_observation_count() == 0, (

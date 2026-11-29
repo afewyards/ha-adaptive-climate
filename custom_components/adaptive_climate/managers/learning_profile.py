@@ -85,9 +85,6 @@ def build_learning_profile(
         below = _heat_below(learner, [c for c in history if c.heat_below is not None][-RECENT_CYCLES:], confidence)
         if below is not None:
             profile["below"] = below
-
-    if learner.undershoot_detector.cumulative_ki_multiplier >= MAX_UNDERSHOOT_KI_MULTIPLIER:
-        profile["ki_boost_capped"] = True
     return profile
 
 
@@ -182,5 +179,7 @@ def _diagnosis(thermostat: AdaptiveThermostat, learner: AdaptiveLearner) -> dict
     physics = calculate_physics_gains(thermostat)
     if physics is not None:
         diagnosis["gains_physics"] = _gains(*physics[1:])
+        if physics[2] > 0 and thermostat._ki / physics[2] >= MAX_UNDERSHOOT_KI_MULTIPLIER:
+            diagnosis["ki_boost_capped"] = True
     diagnosis.update(_setback_hold(thermostat))
     return diagnosis

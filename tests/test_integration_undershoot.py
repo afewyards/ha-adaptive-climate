@@ -127,7 +127,7 @@ class TestUndershootDetectionIntegration:
         old_integral = pid_controller.integral
 
         # Check for adjustment (no cycles completed yet)
-        new_ki = adaptive_learner.check_undershoot_adjustment(cycles_completed=0, current_ki=old_ki)
+        new_ki = adaptive_learner.check_undershoot_adjustment(cycles_completed=0, current_ki=old_ki, physics_ki=10.0)
 
         # Verify adjustment was recommended
         assert new_ki is not None
@@ -155,50 +155,77 @@ class TestUndershootDetectionIntegration:
         detector.thermal_debt = 2.4  # Above threshold but < severe (4.0)
 
         # Check with no completed cycles - should adjust
-        new_ki = adaptive_learner.check_undershoot_adjustment(cycles_completed=0, current_ki=10.0)
+        new_ki = adaptive_learner.check_undershoot_adjustment(cycles_completed=0, current_ki=10.0, physics_ki=10.0)
         assert new_ki is not None
 
         # Reset for next test
         detector.last_adjustment_time = None
-        detector.cumulative_ki_multiplier = 1.0
 
         # Check with few cycles - should still adjust (< MIN_CYCLES_FOR_LEARNING)
-        new_ki = adaptive_learner.check_undershoot_adjustment(cycles_completed=3, current_ki=10.0)
+        new_ki = adaptive_learner.check_undershoot_adjustment(cycles_completed=3, current_ki=10.0, physics_ki=10.0)
         assert new_ki is not None
 
         # Reset for next test
         detector.last_adjustment_time = None
-        detector.cumulative_ki_multiplier = 1.0
 
         # Accumulate moderate debt (not severe)
         detector.time_below_target = 8.0 * 3600.0  # 8 hours
         detector.thermal_debt = 3.5  # Above threshold but < severe (4.0)
 
         # Check with MIN_CYCLES completed - should NOT adjust (normal learning handles it)
-        new_ki = adaptive_learner.check_undershoot_adjustment(cycles_completed=MIN_CYCLES_FOR_LEARNING, current_ki=10.0)
+        new_ki = adaptive_learner.check_undershoot_adjustment(
+            cycles_completed=MIN_CYCLES_FOR_LEARNING, current_ki=10.0, physics_ki=10.0
+        )
         assert new_ki is None
 
-    def test_adjustment_respects_cumulative_cap(self, mock_thermostat, adaptive_learner):
-        """Test that cumulative Ki multiplier respects safety cap."""
+    def test_last_boost_is_clamped_to_the_ki_cap(self, mock_thermostat, adaptive_learner):
+        """The boost that would pass 3x the physics Ki stops exactly at 3x; the next one is blocked."""
         detector = adaptive_learner.undershoot_detector
-
-        # Set cumulative multiplier near cap (3.0)
-        detector.cumulative_ki_multiplier = 2.9
-
-        # Accumulate debt
         detector.time_below_target = 4.0 * 3600.0
         detector.thermal_debt = 2.4
 
-        # Check adjustment
-        current_ki = 10.0
-        new_ki = adaptive_learner.check_undershoot_adjustment(cycles_completed=0, current_ki=current_ki)
+        new_ki = adaptive_learner.check_undershoot_adjustment(cycles_completed=0, current_ki=29.0, physics_ki=10.0)
+        assert new_ki == pytest.approx(30.0)
 
-        if new_ki is not None:
-            # If adjustment was allowed, verify it didn't exceed cap
-            multiplier = new_ki / current_ki
-            # Cumulative multiplier after this adjustment
-            new_cumulative = detector.cumulative_ki_multiplier
-            assert new_cumulative <= 3.0  # MAX_UNDERSHOOT_KI_MULTIPLIER
+        detector.last_adjustment_time = None
+        detector.thermal_debt = 2.4
+        assert (
+            adaptive_learner.check_undershoot_adjustment(cycles_completed=0, current_ki=30.0, physics_ki=10.0) is None
+        )
+
+    def test_no_boost_without_a_physics_baseline(self, mock_thermostat, adaptive_learner):
+        detector = adaptive_learner.undershoot_detector
+        detector.time_below_target = 4.0 * 3600.0
+        detector.thermal_debt = 2.4
+
+        assert adaptive_learner.check_undershoot_adjustment(cycles_completed=0, current_ki=10.0) is None
+        assert detector.last_adjustment_time is None
+
+    def test_failing_cycles_count_with_a_realistic_starting_delta(self):
+        """A cycle that stalls 0.6° short started at least that far below target."""
+        from custom_components.adaptive_climate.adaptive.cycle_analysis import CycleMetrics
+
+        learner = AdaptiveLearner(heating_type=HeatingType.RADIATOR)
+        for _ in range(10):
+            learner.add_cycle_metrics(
+                CycleMetrics(rise_time=None, overshoot=None, undershoot=0.6, settling_time=45.0, starting_delta=0.8)
+            )
+        assert learner.undershoot_detector.consecutive_undershoot_cycles == 10
+
+    def test_cooling_cycle_does_not_clear_a_disarm(self, adaptive_learner):
+        from custom_components.adaptive_climate.adaptive.cycle_analysis import CycleMetrics
+        from custom_components.adaptive_climate.helpers.hvac_mode import get_hvac_cool_mode
+
+        failing = CycleMetrics(rise_time=None, overshoot=None, undershoot=0.6, settling_time=90.0, starting_delta=1.0)
+        adaptive_learner.update_undershoot_detector(17.0, 20.0, 60.0, 0.5, contact_open=True)
+        adaptive_learner.update_undershoot_detector(20.0, 20.0, 60.0, 0.5)
+
+        adaptive_learner.add_cycle_metrics(failing, mode=get_hvac_cool_mode())
+        adaptive_learner.add_cycle_metrics(failing)
+        assert adaptive_learner.undershoot_detector.consecutive_undershoot_cycles == 0
+
+        adaptive_learner.add_cycle_metrics(failing)
+        assert adaptive_learner.undershoot_detector.consecutive_undershoot_cycles == 1
 
     def test_resets_on_temperature_recovery(self, mock_thermostat, adaptive_learner):
         """Test that detector resets when temperature rises above setpoint."""
@@ -282,11 +309,11 @@ class TestUndershootDetectionDifferentHeatingTypes:
         # Just below threshold - should not trigger
         detector._time_below_target = (time_threshold - 0.1) * 3600.0
         detector._thermal_debt = 0.1  # Small debt, below threshold
-        assert not detector.should_adjust_ki(cycles_completed=0)
+        assert not detector.should_adjust_ki(cycles_completed=0, current_ki=1.0, physics_baseline_ki=1.0)
 
         # Just above threshold - should trigger
         detector._time_below_target = (time_threshold + 0.1) * 3600.0
-        assert detector.should_adjust_ki(cycles_completed=0)
+        assert detector.should_adjust_ki(cycles_completed=0, current_ki=1.0, physics_baseline_ki=1.0)
 
 
 class TestUndershootDetectionCooldown:
@@ -302,7 +329,7 @@ class TestUndershootDetectionCooldown:
         detector.thermal_debt = 2.4
 
         # Apply adjustment
-        assert detector.should_adjust_ki(cycles_completed=0)
+        assert detector.should_adjust_ki(cycles_completed=0, current_ki=1.0, physics_baseline_ki=1.0)
         detector.apply_adjustment()
 
         # Immediately try to adjust again (still in cooldown)
@@ -310,7 +337,7 @@ class TestUndershootDetectionCooldown:
         detector.thermal_debt = 4.8
 
         # Should be blocked by cooldown
-        assert not detector.should_adjust_ki(cycles_completed=0)
+        assert not detector.should_adjust_ki(cycles_completed=0, current_ki=1.0, physics_baseline_ki=1.0)
 
         # Fast-forward time past cooldown (floor_hydronic: 24 hours)
         from datetime import timezone
@@ -318,7 +345,7 @@ class TestUndershootDetectionCooldown:
         detector.last_adjustment_time = datetime.now(timezone.utc) - timedelta(hours=24.5)
 
         # Should be allowed now
-        assert detector.should_adjust_ki(cycles_completed=0)
+        assert detector.should_adjust_ki(cycles_completed=0, current_ki=1.0, physics_baseline_ki=1.0)
 
 
 class TestPersistentUndershootCatch22:
@@ -356,7 +383,7 @@ class TestPersistentUndershootCatch22:
         )
 
         # With 15 completed cycles (like the real case), should still allow adjustment
-        new_ki = learner.check_undershoot_adjustment(cycles_completed=15, current_ki=10.0)
+        new_ki = learner.check_undershoot_adjustment(cycles_completed=15, current_ki=10.0, physics_ki=10.0)
 
         # Verify adjustment is recommended
         assert new_ki is not None, "Expected Ki adjustment recommendation for severe undershoot"
@@ -387,7 +414,9 @@ class TestPersistentUndershootCatch22:
         detector.time_below_target = 5.0 * 3600.0  # 5 hours (> 4 hour threshold)
 
         # With MIN_CYCLES completed, should NOT adjust (normal learning takes over)
-        new_ki = learner.check_undershoot_adjustment(cycles_completed=MIN_CYCLES_FOR_LEARNING, current_ki=10.0)
+        new_ki = learner.check_undershoot_adjustment(
+            cycles_completed=MIN_CYCLES_FOR_LEARNING, current_ki=10.0, physics_ki=10.0
+        )
         assert new_ki is None, "Expected no adjustment for moderate undershoot after min cycles"
 
     def test_catch22_multiple_adjustments_with_cooldown(self):
@@ -399,12 +428,12 @@ class TestPersistentUndershootCatch22:
         detector.thermal_debt = 5.0  # Severe (>= 4.0)
         detector.time_below_target = 8.0 * 3600.0
 
-        new_ki = learner.check_undershoot_adjustment(cycles_completed=15, current_ki=10.0)
+        new_ki = learner.check_undershoot_adjustment(cycles_completed=15, current_ki=10.0, physics_ki=10.0)
         assert new_ki is not None
 
         # Immediate second adjustment blocked by cooldown
         detector.thermal_debt = 6.0  # Still severe
-        new_ki = learner.check_undershoot_adjustment(cycles_completed=15, current_ki=11.5)
+        new_ki = learner.check_undershoot_adjustment(cycles_completed=15, current_ki=11.5, physics_ki=10.0)
         assert new_ki is None, "Expected cooldown to block immediate second adjustment"
 
         # Fast-forward past cooldown (24 hours for floor_hydronic)
@@ -413,24 +442,22 @@ class TestPersistentUndershootCatch22:
         detector.last_adjustment_time = datetime.now(timezone.utc) - timedelta(hours=25)
 
         # Now should allow adjustment
-        new_ki = learner.check_undershoot_adjustment(cycles_completed=15, current_ki=11.5)
+        new_ki = learner.check_undershoot_adjustment(cycles_completed=15, current_ki=11.5, physics_ki=10.0)
         assert new_ki is not None
 
-    def test_catch22_respects_cumulative_cap(self):
-        """Test that severe undershoot still respects cumulative Ki cap."""
+    def test_clear_history_does_not_reopen_boosting_at_the_cap(self):
+        """Clearing learning resets the detector but not Ki, so a Ki at the cap stays blocked."""
         learner = AdaptiveLearner(heating_type=HeatingType.FLOOR_HYDRONIC)
         detector = learner.undershoot_detector
 
-        # Set cumulative multiplier at cap
-        detector.cumulative_ki_multiplier = 3.0  # At cap
-
-        # Severe undershoot
         detector.thermal_debt = 5.0
         detector.time_below_target = 8.0 * 3600.0
+        assert learner.check_undershoot_adjustment(cycles_completed=15, current_ki=30.0, physics_ki=10.0) is None
 
-        # Should NOT adjust - at cap
-        new_ki = learner.check_undershoot_adjustment(cycles_completed=15, current_ki=10.0)
-        assert new_ki is None, "Expected cumulative cap to block adjustment"
+        learner.clear_history()
+        detector.thermal_debt = 5.0
+        detector.time_below_target = 8.0 * 3600.0
+        assert learner.check_undershoot_adjustment(cycles_completed=15, current_ki=30.0, physics_ki=10.0) is None
 
     def test_catch22_different_heating_types(self):
         """Test catch-22 resolution works for different heating types."""
@@ -447,5 +474,5 @@ class TestPersistentUndershootCatch22:
             detector.time_below_target = thresholds["time_threshold_hours"] * 3600.0
 
             # Should allow adjustment even with many cycles
-            new_ki = learner.check_undershoot_adjustment(cycles_completed=20, current_ki=10.0)
+            new_ki = learner.check_undershoot_adjustment(cycles_completed=20, current_ki=10.0, physics_ki=10.0)
             assert new_ki is not None, f"Expected Ki adjustment for {heating_type} with severe undershoot"

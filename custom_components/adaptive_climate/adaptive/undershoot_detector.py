@@ -9,9 +9,11 @@ Detects when the heating system is too weak to reach the setpoint using two mode
    system never reaches setpoint during rise phase. Indicates insufficient
    integral gain.
 
-Both modes share cumulative multiplier tracking and cooldown enforcement to
-prevent runaway integral gain. Neither counts time or cycles with the output
-saturated: more Ki cannot help when the output is already at its maximum.
+Both modes share cooldown enforcement and one cap: Ki may not pass
+MAX_UNDERSHOOT_KI_MULTIPLIER times the physics baseline Ki, and without a baseline
+there is no boost. Neither counts time or cycles with the output saturated: more Ki
+cannot help when the output is already at its maximum. Neither counts while a
+window or door is open, or the recovery after a target rise.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ from ..const import (
     UNDERSHOOT_SATURATED_CYCLE_SHARE,
     UNDERSHOOT_THRESHOLDS,
     UNDERSHOOT_TBT_DECAY_TAU,
+    get_convergence_thresholds,
 )
 from .cycle_analysis import CycleMetrics
 
@@ -46,12 +49,12 @@ class UndershootDetector:
     reach setpoint during rise phase. Indicates persistent heating capacity issues.
 
     Shared state:
-        cumulative_ki_multiplier: Total Ki increases from both modes (starts at 1.0).
         last_adjustment_time: Wall-clock datetime of last adjustment for cooldown (persists across restarts).
 
     Real-time state:
         time_below_target: Seconds spent below (setpoint - cold_tolerance).
         thermal_debt: Accumulated temperature debt in °C·hours.
+        armed: Accumulation runs; starts True and is not persisted.
 
     Cycle state:
         consecutive_failures: Count of consecutive approach failures.
@@ -67,12 +70,16 @@ class UndershootDetector:
         self._thresholds = UNDERSHOOT_THRESHOLDS[heating_type]
 
         # Shared state
-        self.cumulative_ki_multiplier: float = 1.0
         self.last_adjustment_time: datetime | None = None
 
         # Real-time mode state
         self._time_below_target: float = 0.0
         self._thermal_debt: float = 0.0
+        self._armed: bool = True
+        self._last_setpoint: float | None = None
+        self._disarmed_seconds: float = 0.0
+        self._rearm_after_seconds = get_convergence_thresholds(heating_type)["rise_time_max"] * 60.0
+        self._disarmed_since_cycle: bool = False
 
         # Cycle mode state
         self._consecutive_failures: int = 0
@@ -109,6 +116,7 @@ class UndershootDetector:
         dt_seconds: float,
         cold_tolerance: float,
         saturated: bool = False,
+        contact_open: bool = False,
     ) -> None:
         """Update real-time detector state with current temperature reading.
 
@@ -117,14 +125,36 @@ class UndershootDetector:
         counters when temperature rises above setpoint. Holds state when within
         tolerance band.
 
+        An open contact or a rise of the setpoint disarms the detector. While disarmed
+        the counters stay at zero. With all contacts closed it re-arms once the
+        temperature is within cold_tolerance of the setpoint, or once it has been
+        disarmed for longer than the heating type's rise_time_max.
+
         Args:
             temp: Current temperature in °C.
             setpoint: Target temperature in °C (the effective target the PID controls to).
             dt_seconds: Time elapsed since last update in seconds.
             cold_tolerance: Acceptable temperature deficit in °C.
             saturated: Output is at or near its maximum; decay and reset still run.
+            contact_open: A window or door contact of the zone is open.
         """
         error = setpoint - temp
+
+        if contact_open or (self._last_setpoint is not None and setpoint > self._last_setpoint):
+            self._armed = False
+            self._disarmed_seconds = 0.0
+        elif not self._armed:
+            self._disarmed_seconds += dt_seconds
+        self._last_setpoint = setpoint
+        if not self._armed:
+            self._disarmed_since_cycle = True
+            overdue = self._disarmed_seconds - self._rearm_after_seconds
+            if contact_open or (error > cold_tolerance and overdue <= 0):
+                self.reset_realtime()
+                return
+            self._armed = True
+            # Only the part of this tick after re-arming counts
+            dt_seconds = min(dt_seconds, max(overdue, 0.0))
 
         # Exponential decay on every call — stale accumulation fades when system is stable.
         # This prevents a one-off cold night from triggering a Ki boost days later.
@@ -177,14 +207,16 @@ class UndershootDetector:
         - undershoot >= threshold (significant gap remains)
         - output saturated for less than half the samples (more Ki could help)
         - duration >= min_duration (avoid short transient cycles)
+        - the real-time detector was not disarmed since the previous cycle
 
         Consecutive failures trigger Ki boost. Counter resets on any successful cycle.
 
         Args:
-            cycle: The cycle metrics to analyze.
+            cycle: The cycle metrics to analyze (heating cycles only).
             cycle_duration_minutes: Duration of the cycle in minutes (optional).
         """
-        is_failure = self._is_chronic_approach_failure(cycle, cycle_duration_minutes)
+        disarmed, self._disarmed_since_cycle = self._disarmed_since_cycle, not self._armed
+        is_failure = not disarmed and self._is_chronic_approach_failure(cycle, cycle_duration_minutes)
 
         if is_failure:
             # Increment consecutive failure count
@@ -261,7 +293,8 @@ class UndershootDetector:
 
         Shared gates (checked first):
         1. Not in cooldown period
-        2. Actual Ki ratio below safety cap (physics-based)
+        2. current_ki and a positive physics_baseline_ki are known
+        3. current_ki / physics_baseline_ki below the safety cap
 
         Real-time mode triggers when:
         1. Either no complete cycles yet (bootstrap), OR severe undershoot detected
@@ -275,8 +308,8 @@ class UndershootDetector:
         Args:
             cycles_completed: Number of complete heating cycles observed.
             last_history_adjustment_utc: Timestamp of last Ki adjustment from PID history.
-            current_ki: Current Ki gain value (for physics-based cap check).
-            physics_baseline_ki: Physics-baseline Ki value (for physics-based cap check).
+            current_ki: Current Ki gain value; None blocks the boost.
+            physics_baseline_ki: Physics-baseline Ki value; None or <= 0 blocks the boost.
 
         Returns:
             True if Ki adjustment should be applied.
@@ -285,21 +318,14 @@ class UndershootDetector:
         if self._in_cooldown(last_history_adjustment_utc):
             return False
 
-        # Shared gate: Respect cumulative safety cap
-        # Always check cumulative multiplier (tracks total boosts across restarts)
-        if self.cumulative_ki_multiplier >= MAX_UNDERSHOOT_KI_MULTIPLIER:
+        # Shared gate: the Ki ratio to the physics baseline is the only cap
+        if current_ki is None or physics_baseline_ki is None or physics_baseline_ki <= 0:
+            return False
+        if current_ki / physics_baseline_ki >= MAX_UNDERSHOOT_KI_MULTIPLIER:
             return False
 
-        # Additional check: physics-based cap when baseline is available
-        if current_ki is not None and physics_baseline_ki is not None and physics_baseline_ki > 0:
-            actual_ratio = current_ki / physics_baseline_ki
-            if actual_ratio >= MAX_UNDERSHOOT_KI_MULTIPLIER:
-                return False
-
-        # H14: Guard against no-op adjustments at/near cap.
-        # When cumulative is just under 3.0 (floating-point), get_adjustment() can return
-        # ~1.0 → apply_adjustment records cooldown and resets state with zero actual Ki change.
-        # Treat any effective multiplier ≤ 1.001 as "already at cap".
+        # Just under the cap get_adjustment() returns ~1.0, which would start a cooldown
+        # with no real Ki change. Treat any effective multiplier ≤ 1.001 as "already at cap".
         _NO_OP_EPS = 0.001
         effective_multiplier = self.get_adjustment(current_ki, physics_baseline_ki)
         if effective_multiplier <= 1.0 + _NO_OP_EPS:
@@ -361,9 +387,9 @@ class UndershootDetector:
     ) -> float:
         """Get the Ki multiplier for this heating type.
 
-        Returns the configured ki_multiplier, clamped so neither the cumulative
-        multiplier nor, when current_ki and physics_baseline_ki are provided, the
-        actual Ki ratio vs the physics baseline passes the safety cap.
+        Returns the configured ki_multiplier, clamped so that, when current_ki and
+        physics_baseline_ki are provided, the Ki ratio vs the physics baseline does
+        not pass the safety cap.
 
         Args:
             current_ki: Current Ki gain value (for physics-based cap calculation).
@@ -374,11 +400,10 @@ class UndershootDetector:
         """
         multiplier = self._thresholds["ki_multiplier"]
 
-        max_allowed = MAX_UNDERSHOOT_KI_MULTIPLIER / self.cumulative_ki_multiplier
         if current_ki is not None and physics_baseline_ki is not None and physics_baseline_ki > 0:
             actual_ratio = current_ki / physics_baseline_ki
-            max_allowed = min(max_allowed, MAX_UNDERSHOOT_KI_MULTIPLIER / actual_ratio)
-        return min(multiplier, max_allowed)
+            multiplier = min(multiplier, MAX_UNDERSHOOT_KI_MULTIPLIER / actual_ratio)
+        return multiplier
 
     def apply_adjustment(
         self,
@@ -387,8 +412,8 @@ class UndershootDetector:
     ) -> float:
         """Apply the adjustment and update internal state for both modes.
 
-        Updates cumulative multiplier, records adjustment time, and resets
-        both real-time state (with partial debt reset) and cycle state.
+        Records adjustment time, and resets both real-time state (with partial
+        debt reset) and cycle state.
 
         Args:
             current_ki: Current Ki gain value (for physics-based cap calculation).
@@ -397,16 +422,8 @@ class UndershootDetector:
         Returns:
             The multiplier that was applied.
         """
-        # C08: Clamp multiplier ≥ 1.0 — get_adjustment() can return ≤ 0 when cumulative
-        # is corrupt (e.g. bad restore produces negative max_allowed).  Applying a negative
-        # multiplier would flip cumulative negative and permanently break the cap gate.
+        # A Ki already above the cap makes get_adjustment() return < 1.0; never lower Ki here
         multiplier = max(1.0, self.get_adjustment(current_ki, physics_baseline_ki))
-
-        # Update shared cumulative multiplier, clamped to [1.0, cap] for safety
-        self.cumulative_ki_multiplier = min(
-            MAX_UNDERSHOOT_KI_MULTIPLIER,
-            max(1.0, self.cumulative_ki_multiplier * multiplier),
-        )
 
         # Record adjustment time for cooldown enforcement (wall-clock, survives restarts)
         self.last_adjustment_time = dt_util.utcnow()
@@ -419,11 +436,7 @@ class UndershootDetector:
         # Cycle mode: Reset consecutive failures counter
         self._consecutive_failures = 0
 
-        _LOGGER.info(
-            "Applied undershoot Ki adjustment: %.3fx (cumulative: %.3fx)",
-            multiplier,
-            self.cumulative_ki_multiplier,
-        )
+        _LOGGER.info("Applied undershoot Ki adjustment: %.3fx", multiplier)
 
         return multiplier
 
@@ -490,7 +503,7 @@ class UndershootDetector:
         Called when learning is cleared to ensure fresh start. Resets:
         - Real-time counters (time_below_target, thermal_debt)
         - Cycle mode counters (consecutive_failures)
-        - Shared state (cumulative_ki_multiplier, last_adjustment_time)
+        - Shared state (last_adjustment_time)
         """
         # Real-time mode
         self._time_below_target = 0.0
@@ -498,5 +511,4 @@ class UndershootDetector:
         # Cycle mode
         self._consecutive_failures = 0
         # Shared state
-        self.cumulative_ki_multiplier = 1.0
         self.last_adjustment_time = None

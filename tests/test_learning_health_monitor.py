@@ -36,11 +36,9 @@ def _make_monitor(
     drift_return: float = 0.0,
     maintenance_contribution: float = 0.0,
 ) -> LearningHealthMonitor:
-    """Build a LearningHealthMonitor with mocked signal sources."""
-    undershoot = MagicMock()
-    undershoot.cumulative_ki_multiplier = ki_multiplier
-
+    """Build a LearningHealthMonitor with mocked signal sources; ki_multiplier is the ratio at current_ki=0.01."""
     validation = MagicMock()
+    validation._physics_baseline_ki = 0.01 / ki_multiplier
     validation.calculate_drift_from_baseline.return_value = drift_return
 
     contribution = MagicMock()
@@ -48,7 +46,6 @@ def _make_monitor(
 
     return LearningHealthMonitor(
         heating_type=heating_type,
-        undershoot_detector=undershoot,
         validation_manager=validation,
         contribution_tracker=contribution,
     )
@@ -177,7 +174,7 @@ class TestLearningHealthMonitorHealthy:
     def test_ki_at_warning_threshold_no_penalty(self):
         """Ki multiplier at exactly 1.5 produces no penalty."""
         monitor = _make_monitor(ki_multiplier=1.5)
-        report = monitor.assess()
+        report = monitor.assess(current_ki=0.01)
         assert report.penalty_ki == pytest.approx(0.0)
         assert report.score == 100
 
@@ -188,7 +185,7 @@ class TestLearningHealthMonitorKiPenalty:
     def test_ki_2x_deducts_20(self):
         """Multiplier 2.0 → penalty 20 → score 80."""
         monitor = _make_monitor(ki_multiplier=2.0)
-        report = monitor.assess()
+        report = monitor.assess(current_ki=0.01)
         assert report.ki_multiplier == pytest.approx(2.0)
         assert report.penalty_ki == pytest.approx(20.0)
         assert report.score == 80
@@ -197,14 +194,14 @@ class TestLearningHealthMonitorKiPenalty:
     def test_ki_2p5x_deducts_40(self):
         """Multiplier 2.5 → penalty 40 → score 60."""
         monitor = _make_monitor(ki_multiplier=2.5)
-        report = monitor.assess()
+        report = monitor.assess(current_ki=0.01)
         assert report.penalty_ki == pytest.approx(40.0)
         assert report.score == 60
 
     def test_ki_3x_deducts_60(self):
         """Multiplier 3.0 → penalty 60 → score 40."""
         monitor = _make_monitor(ki_multiplier=3.0)
-        report = monitor.assess()
+        report = monitor.assess(current_ki=0.01)
         assert report.penalty_ki == pytest.approx(60.0)
         assert report.score == 40
         # 40 is the boundary between WARNING and CRITICAL
@@ -297,7 +294,7 @@ class TestLearningHealthMonitorCombined:
         monitor = _make_monitor(
             ki_multiplier=2.5,  # -40 → score 60
         )
-        report = monitor.assess()
+        report = monitor.assess(current_ki=0.01)
         assert report.score == 60
         assert report.status == HealthStatus.WARNING
 
@@ -350,13 +347,16 @@ class TestAdaptiveLearnerHealthProperty:
         assert report.penalty_drift == pytest.approx(0.0)
 
     def test_health_degrades_after_undershoot_boosts(self):
-        """Health score decreases when Ki multiplier is elevated."""
+        """Health score decreases when Ki is well above the physics baseline."""
+        from custom_components.adaptive_climate.const import PIDGains
+
         learner = self._make_learner()
-        # Simulate two boosts: 1.0 × 1.25 × 1.25 = 1.5625 (slight above threshold)
-        learner._undershoot_detector.cumulative_ki_multiplier = 2.0
+        learner._validation.set_physics_baseline(kp=1.0, ki=0.01, kd=10.0)
+        learner._pid_gains_manager = MagicMock()
+        learner._pid_gains_manager.get_gains.return_value = PIDGains(kp=1.0, ki=0.02, kd=10.0)
         report = learner.health
+        assert report.ki_multiplier == pytest.approx(2.0)
         assert report.penalty_ki == pytest.approx(20.0)
-        assert report.score == 80
 
     def test_health_uses_gains_manager_when_wired(self):
         """When PIDGainsManager is wired, drift is computed from current gains."""

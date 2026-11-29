@@ -667,7 +667,7 @@ class TestKiBoostCountsAsAdjustment:
     def test_boost_marks_adjustment_without_clearing_history(self):
         learner = self._boosting_learner()
 
-        assert learner.check_undershoot_adjustment(cycles_completed=0, current_ki=10.0) is not None
+        assert learner.check_undershoot_adjustment(cycles_completed=0, current_ki=10.0, physics_ki=10.0) is not None
 
         assert learner._last_adjustment_time is not None
         assert learner._cycles_since_last_adjustment == 0
@@ -676,7 +676,7 @@ class TestKiBoostCountsAsAdjustment:
     def test_auto_apply_waits_after_boost(self):
         learner = self._boosting_learner()
         learner.set_physics_baseline(100.0, 10.0, 2.0)
-        new_ki = learner.check_undershoot_adjustment(cycles_completed=0, current_ki=10.0)
+        new_ki = learner.check_undershoot_adjustment(cycles_completed=0, current_ki=10.0, physics_ki=10.0)
 
         assert learner.calculate_pid_adjustment(100.0, new_ki, 2.0, check_auto_apply=True) is None
         assert learner._last_skip_reason == "rate_limited"
@@ -689,7 +689,7 @@ class TestNoKiBoostDuringValidation:
         learner = TestKiBoostCountsAsAdjustment._boosting_learner()
         learner.start_validation_mode(baseline_overshoot=0.1)
 
-        assert learner.check_undershoot_adjustment(cycles_completed=0, current_ki=10.0) is None
+        assert learner.check_undershoot_adjustment(cycles_completed=0, current_ki=10.0, physics_ki=10.0) is None
 
 
 class TestSafetyNetFollowsLearningStatus:

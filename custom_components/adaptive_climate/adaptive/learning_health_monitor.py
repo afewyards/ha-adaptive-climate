@@ -6,10 +6,9 @@ is behaving within acceptable bounds.
 
 Signals aggregated
 ------------------
-- **Ki multiplier** – ``UndershootDetector.cumulative_ki_multiplier``.
-  Starts at 1.0; each undershoot boost increases it.  A multiplier above 1.5
-  indicates the system is persistently undershooting and needing repeated
-  integral boosts.
+- **Ki multiplier** – current Ki divided by the ``ValidationManager`` physics
+  baseline Ki (1.0 when either is unknown).  A multiplier above 1.5 indicates
+  the system is persistently undershooting and needing repeated integral boosts.
 
 - **PID drift** – percentage by which the current gains have drifted from the
   physics baseline, via ``ValidationManager.calculate_drift_from_baseline``.
@@ -43,7 +42,6 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .confidence_contribution import ConfidenceContributionTracker
-    from .undershoot_detector import UndershootDetector
     from .validation import ValidationManager
 
 from ..const import (
@@ -110,13 +108,13 @@ class HealthReport:
     status:
         Categorical summary derived from *score*.
     penalty_ki:
-        Points deducted for elevated Ki cumulative multiplier.
+        Points deducted for elevated Ki multiplier.
     penalty_drift:
         Points deducted for excessive PID drift from physics baseline.
     penalty_cap:
         Points deducted for high maintenance confidence cap usage.
     ki_multiplier:
-        Raw Ki cumulative multiplier from UndershootDetector.
+        Current Ki over the physics baseline Ki.
     drift_pct:
         Raw PID drift as a fraction (0.30 = 30 %).  0.0 when no baseline.
     cap_usage_pct:
@@ -141,7 +139,7 @@ class HealthReport:
 class LearningHealthMonitor:
     """Aggregates adaptive-learning signals into a single health score.
 
-    This class is stateless — it holds references to the three source objects
+    This class is stateless — it holds references to the two source objects
     but performs no internal bookkeeping.  Call :meth:`assess` at any time to
     get a fresh :class:`HealthReport`.
 
@@ -149,10 +147,8 @@ class LearningHealthMonitor:
     ----------
     heating_type:
         Heating system type, used to look up the maintenance confidence cap.
-    undershoot_detector:
-        Source for the Ki cumulative multiplier signal.
     validation_manager:
-        Source for the PID drift from physics baseline signal.
+        Source for the physics baseline of the Ki multiplier and drift signals.
     contribution_tracker:
         Source for the maintenance confidence cap usage signal.
     """
@@ -160,12 +156,10 @@ class LearningHealthMonitor:
     def __init__(
         self,
         heating_type: HeatingType,
-        undershoot_detector: UndershootDetector,
         validation_manager: ValidationManager,
         contribution_tracker: ConfidenceContributionTracker,
     ) -> None:
         self._heating_type = heating_type
-        self._undershoot_detector = undershoot_detector
         self._validation_manager = validation_manager
         self._contribution_tracker = contribution_tracker
 
@@ -187,7 +181,8 @@ class LearningHealthMonitor:
             Current proportional gain.  Pass ``None`` to skip drift calculation
             (drift penalty will be 0).
         current_ki:
-            Current integral gain.  Pass ``None`` to skip drift calculation.
+            Current integral gain.  Pass ``None`` to skip drift calculation
+            (the Ki multiplier is then 1.0).
         current_kd:
             Current derivative gain.  Pass ``None`` to skip drift calculation.
 
@@ -196,7 +191,7 @@ class LearningHealthMonitor:
         HealthReport
             Immutable snapshot with score, status, and per-signal breakdown.
         """
-        ki_multiplier, penalty_ki = self._ki_signal()
+        ki_multiplier, penalty_ki = self._ki_signal(current_ki)
         drift_pct, penalty_drift = self._drift_signal(current_kp, current_ki, current_kd)
         cap_usage_pct, penalty_cap = self._cap_signal()
 
@@ -219,9 +214,10 @@ class LearningHealthMonitor:
     # Private helpers
     # ------------------------------------------------------------------
 
-    def _ki_signal(self) -> tuple[float, float]:
+    def _ki_signal(self, current_ki: float | None) -> tuple[float, float]:
         """Return (ki_multiplier, penalty)."""
-        ki_multiplier = self._undershoot_detector.cumulative_ki_multiplier
+        baseline_ki = self._validation_manager._physics_baseline_ki
+        ki_multiplier = current_ki / baseline_ki if current_ki is not None and baseline_ki else 1.0
         penalty = _compute_ki_penalty(ki_multiplier)
         return ki_multiplier, penalty
 
@@ -254,7 +250,7 @@ class LearningHealthMonitor:
 
 
 def _compute_ki_penalty(ki_multiplier: float) -> float:
-    """Compute penalty from Ki cumulative multiplier.
+    """Compute penalty from the Ki multiplier.
 
     0 when multiplier ≤ 1.5; −20 per 0.5× above threshold; capped at
     ``_KI_MAX_PENALTY``.

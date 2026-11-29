@@ -67,6 +67,7 @@ class ClimateControlMixin:
                         coordinator.update_zone_demand(
                             self._zone_id, False, self._hvac_mode.value if self._hvac_mode else None
                         )
+                self._last_control_time = time.monotonic()
                 self.async_write_ha_state()
                 return
 
@@ -111,6 +112,12 @@ class ClimateControlMixin:
                         self.entity_id,
                     )
 
+                # Paused ticks skip the undershoot update below; with no contact delay it would never see the window
+                if contact_paused_now and adaptive_learner and self._target_temp is not None:
+                    adaptive_learner.update_undershoot_detector(
+                        self._target_temp, self._target_temp, 0.0, self._cold_tolerance, contact_open=True
+                    )
+
                 # Decay integral for humidity pauses (~10%/min to prevent stale buildup)
                 if self._humidity_detector and self._humidity_detector.should_pause():
                     current_time = time.monotonic()
@@ -137,6 +144,8 @@ class ClimateControlMixin:
                         self._zone_id, False, self._hvac_mode.value if self._hvac_mode else None
                     )
 
+                # Keep the baseline moving so the first tick after the pause does not span it
+                self._last_control_time = time.monotonic()
                 self.async_write_ha_state()
                 return
 
@@ -191,6 +200,9 @@ class ClimateControlMixin:
                                 dt_seconds,
                                 self._cold_tolerance,
                                 saturated=self._output_saturated,
+                                contact_open=bool(
+                                    self._contact_sensor_handler and self._contact_sensor_handler.is_any_contact_open()
+                                ),
                             )
 
                             # Check if Ki adjustment is needed (unified detector handles both real-time and cycle modes)
@@ -200,7 +212,7 @@ class ClimateControlMixin:
                             try:
                                 physics = calculate_physics_gains(self)
                             except ValueError:
-                                _LOGGER.debug("%s: no physics Ki, cumulative Ki cap only", self.entity_id)
+                                _LOGGER.debug("%s: no physics Ki, Ki cap uses the gain history only", self.entity_id)
                                 physics = None
                             new_ki = adaptive_learner.check_undershoot_adjustment(
                                 cycles_completed,

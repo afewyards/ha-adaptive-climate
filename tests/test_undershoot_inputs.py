@@ -59,7 +59,14 @@ def clean_cycle(**overrides) -> CycleMetrics:
     return CycleMetrics(**{**fields, **overrides})
 
 
-def thermostat(learner: AdaptiveLearner, current: float, base: float, effective: float, saturated: bool = False):
+def thermostat(
+    learner: AdaptiveLearner,
+    current: float,
+    base: float,
+    effective: float,
+    saturated: bool = False,
+    contact_open: bool = False,
+):
     """Mock thermostat that reaches the undershoot block of the control loop."""
     coordinator = MagicMock()
     coordinator.get_zone_data.return_value = {"adaptive_learner": learner}
@@ -73,6 +80,7 @@ def thermostat(learner: AdaptiveLearner, current: float, base: float, effective:
     t._target_temp = base
     t._calculate_night_setback_adjustment.return_value = (effective, True, {})
     t._output_saturated = saturated
+    t._contact_sensor_handler.is_any_contact_open.return_value = contact_open
     t._status_manager.is_paused.return_value = False
     t._sensor_stall = 0
     t.calc_output = AsyncMock()
@@ -116,6 +124,35 @@ class TestEffectiveTarget:
         assert learner.undershoot_detector.thermal_debt > 0.0
 
     @pytest.mark.asyncio
+    async def test_open_contact_adds_no_debt_until_the_room_reaches_target(self):
+        learner = AdaptiveLearner(heating_type=FLOOR)
+        await run_loop(thermostat(learner, current=19.5, base=21.0, effective=21.0))
+        assert learner.undershoot_detector.thermal_debt > 0.0
+
+        # Clamp mode keeps control running with the window open
+        await run_loop(thermostat(learner, current=17.0, base=21.0, effective=19.0, contact_open=True))
+        assert learner.undershoot_detector.thermal_debt == 0.0
+
+        await run_loop(thermostat(learner, current=17.5, base=21.0, effective=21.0))
+        assert learner.undershoot_detector.thermal_debt == 0.0
+
+        await run_loop(thermostat(learner, current=20.8, base=21.0, effective=21.0))
+        await run_loop(thermostat(learner, current=19.5, base=21.0, effective=21.0))
+        assert learner.undershoot_detector.thermal_debt > 0.0
+
+    @pytest.mark.asyncio
+    async def test_contact_pause_without_delay_still_disarms(self):
+        learner = AdaptiveLearner(heating_type=FLOOR)
+        paused = thermostat(learner, current=19.5, base=21.0, effective=21.0, contact_open=True)
+        paused._status_manager.is_paused.return_value = True
+        paused._contact_was_paused = False
+        paused._async_heater_turn_off = AsyncMock()
+        await run_loop(paused)
+
+        await run_loop(thermostat(learner, current=19.5, base=21.0, effective=21.0))
+        assert learner.undershoot_detector.thermal_debt == 0.0
+
+    @pytest.mark.asyncio
     async def test_saturated_output_adds_no_debt(self):
         learner = AdaptiveLearner(heating_type=FLOOR)
         await run_loop(thermostat(learner, current=19.5, base=21.0, effective=21.0, saturated=True))
@@ -137,7 +174,7 @@ class TestEffectiveTarget:
         assert t._gains_manager.set_gains.call_args.kwargs["ki"] == pytest.approx(2.4)
 
     @pytest.mark.asyncio
-    async def test_physics_error_still_actuates_with_the_cumulative_cap(self):
+    async def test_physics_error_still_actuates_without_a_boost(self):
         def broken(_):
             raise ValueError("area_m2 is required when floor_construction is provided")
 
@@ -148,7 +185,7 @@ class TestEffectiveTarget:
         with patch.dict(control_mixin()._async_control_heating.__globals__, {"calculate_physics_gains": broken}):
             await run_loop(t)
         t.set_control_value.assert_awaited_once()
-        assert t._gains_manager.set_gains.call_args.kwargs["ki"] == pytest.approx(2.4)
+        t._gains_manager.set_gains.assert_not_called()
 
 
 class TestOutputSaturated:
@@ -240,7 +277,7 @@ class TestKiCap:
 
     def test_holds_at_3x_fresh_physics_without_a_history_entry(self):
         history = [{"reason": "undershoot_ki_boost", "ki": 2.5, "timestamp": "2026-01-01T00:00:00+00:00"}]
-        assert self.boosting_learner().check_undershoot_adjustment(0, 6.0, history) is not None
+        assert self.boosting_learner().check_undershoot_adjustment(0, 6.0, history, physics_ki=3.0) is not None
         assert self.boosting_learner().check_undershoot_adjustment(0, 6.0, history, physics_ki=2.0) is None
 
     def test_clamps_the_last_step_to_3x_fresh_physics(self):
@@ -251,16 +288,10 @@ class TestKiCap:
         history = [{"reason": "physics_init", "ki": 1.0, "timestamp": "2026-01-01T00:00:00+00:00"}]
         assert self.boosting_learner().check_undershoot_adjustment(0, 3.0, history, physics_ki=2.0) is None
 
-    def test_cumulative_gate_still_applies_with_physics(self):
-        learner = self.boosting_learner()
-        learner.undershoot_detector.cumulative_ki_multiplier = 2.9
-        new_ki = learner.check_undershoot_adjustment(0, 2.0, [], physics_ki=2.0)
-        assert new_ki == pytest.approx(2.0 * 3.0 / 2.9)
-
 
 def test_saturated_cycles_skip_cycle_mode_too():
     detector = UndershootDetector(FLOOR)
     needed = int(UNDERSHOOT_THRESHOLDS[FLOOR]["min_consecutive_cycles"])
     for _ in range(needed):
         detector.add_cycle(failing_cycle(output_saturated=1.0), 90.0)
-    assert detector.should_adjust_ki(MIN_CYCLES_FOR_LEARNING) is False
+    assert detector.should_adjust_ki(MIN_CYCLES_FOR_LEARNING, current_ki=1.0, physics_baseline_ki=1.0) is False

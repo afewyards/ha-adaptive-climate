@@ -328,7 +328,8 @@ class AdaptiveLearner:
         cycle_duration_minutes = None
         if metrics.rise_time is not None or metrics.settling_time is not None:
             cycle_duration_minutes = (metrics.rise_time or 0.0) + (metrics.settling_time or 0.0)
-        self._undershoot_detector.add_cycle(metrics, cycle_duration_minutes)
+        if mode != get_hvac_cool_mode():
+            self._undershoot_detector.add_cycle(metrics, cycle_duration_minutes)
 
         # FIFO eviction
         if len(cycle_history) > self._max_history:
@@ -548,10 +549,16 @@ class AdaptiveLearner:
         self._validation.record_seasonal_shift()
 
     def update_undershoot_detector(
-        self, temp: float, setpoint: float, dt_seconds: float, cold_tolerance: float, saturated: bool = False
+        self,
+        temp: float,
+        setpoint: float,
+        dt_seconds: float,
+        cold_tolerance: float,
+        saturated: bool = False,
+        contact_open: bool = False,
     ) -> None:
         """Update real-time undershoot detector with current temperature reading."""
-        self._undershoot_detector.update_realtime(temp, setpoint, dt_seconds, cold_tolerance, saturated)
+        self._undershoot_detector.update_realtime(temp, setpoint, dt_seconds, cold_tolerance, saturated, contact_open)
 
     def check_undershoot_adjustment(
         self,
@@ -593,7 +600,6 @@ class AdaptiveLearner:
 
         monitor = LearningHealthMonitor(
             heating_type=heating_type_enum,
-            undershoot_detector=self._undershoot_detector,
             validation_manager=self._validation,
             contribution_tracker=self._contribution_tracker,
         )

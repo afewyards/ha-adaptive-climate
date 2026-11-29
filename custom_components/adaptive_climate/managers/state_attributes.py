@@ -10,6 +10,7 @@ if TYPE_CHECKING:
 from homeassistant.util import dt as dt_util
 
 from .learning_profile import build_learning_diagnosis, build_learning_profile
+from .pid_tuning import calculate_physics_gains
 from .settings_attributes import build_settings_attributes
 
 
@@ -320,7 +321,12 @@ def _add_debug_object(thermostat: SmartThermostat, attrs: dict[str, Any]) -> Non
         detector = adaptive_learner._undershoot_detector
         debug_kwargs["undershoot_thermal_debt"] = round(detector.thermal_debt, 2)
         debug_kwargs["undershoot_consecutive_failures"] = detector.consecutive_undershoot_cycles
-        debug_kwargs["undershoot_ki_boost_applied"] = round(detector.cumulative_ki_multiplier, 3)
+        try:
+            physics = calculate_physics_gains(thermostat)
+        except ValueError:
+            physics = None
+        if physics is not None and physics[2] > 0:
+            debug_kwargs["undershoot_ki_boost_applied"] = round(thermostat._ki / physics[2], 3)
 
     # Build debug object
     attrs["debug"] = build_debug_object(**debug_kwargs)
