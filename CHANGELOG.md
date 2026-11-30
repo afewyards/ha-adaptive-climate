@@ -1,6 +1,25 @@
 # CHANGELOG
 
 
+## v0.71.3 (2026-11-30)
+
+### Bug Fixes
+
+- **undershoot**: Cap the Ki boost by the physics ratio and ignore open windows
+  ([`d57bd4d`](https://github.com/afewyards/ha-adaptive-climate/commit/d57bd4d8777b2a04d76b81809e96465b325ad38e))
+
+The boost counter was reset whenever the learning history was cleared while Ki kept its boosted
+  value, so Ki could climb far past 3x physics. We drop the counter: Ki over physics Ki is now the
+  only cap, and without a physics baseline there is no boost.
+
+The detector no longer counts time with a window or door open, or the recovery after the target
+  rises. It picks up again once the room reaches target, or after the rise time limit of the heating
+  type.
+
+A one-off learner migration clears the cooldown stamps left by the old nightly job, which kept
+  auto-apply closed.
+
+
 ## v0.71.2 (2026-11-17)
 
 ### Bug Fixes
