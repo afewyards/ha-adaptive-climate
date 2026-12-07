@@ -1,6 +1,32 @@
 # CHANGELOG
 
 
+## v0.71.4 (2026-12-07)
+
+### Bug Fixes
+
+- **learning**: Stop clamping learned Kp above the physics values
+  ([`3b7a7d5`](https://github.com/afewyards/ha-adaptive-climate/commit/3b7a7d5367586c60c2170473a56b3dadec8a04d1))
+
+The lower limit for a learned Kp was 10.0 while the physics init gives values below 2, so every
+  applied step pinned Kp to the limit whatever the rule asked for. The limit now sits below the
+  physics values.
+
+- **pid**: Fade the outdoor compensation out above setpoint
+  ([`4007e16`](https://github.com/afewyards/ha-adaptive-climate/commit/4007e1647e731c8801a37c9cc204c8fd72ba8f6a))
+
+The E term switched off as soon as the room was above setpoint, so the output jumped at the setpoint
+  and a slow floor started heating late. It now fades out linearly over cold_tolerance and reaches
+  zero where the output clamp takes over.
+
+- **pid**: Let the integral reach full output while feedforward is active
+  ([`06925f5`](https://github.com/afewyards/ha-adaptive-climate/commit/06925f5c1c2afbde822a188d69b7ec97b8a706fa))
+
+The integral's upper bound subtracted the feedforward term, and the output subtracts it again, so a
+  zone with feedforward F topped out at 100 - 2F. The upper bound now adds F back. The lower bound
+  is unchanged so feedforward never pushes the integral up.
+
+
 ## v0.71.3 (2026-11-30)
 
 ### Bug Fixes
