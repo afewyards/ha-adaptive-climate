@@ -324,7 +324,7 @@ def calculate_initial_pid(
     """Calculate initial PID parameters using hybrid multi-point empirical model.
 
     Implements improved physics-based initialization with better tau scaling:
-    - Kp ∝ 1/(tau × √tau) - proportional gain reduces with thermal mass
+    - Kp = 0.5 × Ki × tau - P on a constant error gives half what the integral builds over one tau
     - Ki ∝ 1/tau - integral responds slower for high thermal mass systems
     - Kd ∝ tau - derivative damping increases with thermal mass
 
@@ -359,28 +359,28 @@ def calculate_initial_pid(
     # Reference profiles calibrated at specific tau values
     reference_profiles = {
         HeatingType.FLOOR_HYDRONIC: [
-            # (tau_hours, kp, ki, kd) - calibrated reference points
-            # Ki raised +60% vs v0.7.1: P-on-M means integral carries entire steady-state
-            # load; floor systems need faster accumulation because night setback resets integral
-            (2.0, 0.45, 3.2, 1.4),  # Well-insulated floor heating, fast response
-            (4.0, 0.30, 1.9, 2.5),  # Standard floor heating, moderate mass
-            (6.0, 0.22, 1.3, 3.3),  # High thermal mass floor, slow response
-            (8.0, 0.18, 1.0, 3.2),  # Very slow floor heating, high mass
+            # (tau_hours, ki, kd) - calibrated reference points
+            # Ki raised +60% vs v0.7.1: floor systems need faster accumulation
+            # because night setback resets integral
+            (2.0, 3.2, 1.4),  # Well-insulated floor heating, fast response
+            (4.0, 1.9, 2.5),  # Standard floor heating, moderate mass
+            (6.0, 1.3, 3.3),  # High thermal mass floor, slow response
+            (8.0, 1.0, 3.2),  # Very slow floor heating, high mass
         ],
         HeatingType.RADIATOR: [
-            (1.5, 0.70, 3.0, 1.2),  # Fast radiator system
-            (3.0, 0.50, 2.0, 2.0),  # Standard radiator
-            (5.0, 0.36, 1.3, 2.8),  # Slow radiator, high mass building
+            (1.5, 3.0, 1.2),  # Fast radiator system
+            (3.0, 2.0, 2.0),  # Standard radiator
+            (5.0, 1.3, 2.8),  # Slow radiator, high mass building
         ],
         HeatingType.CONVECTOR: [
-            (1.0, 1.10, 6.0, 0.7),  # Fast convector, low mass
-            (2.5, 0.80, 4.0, 1.2),  # Standard convector
-            (4.0, 0.60, 2.8, 1.8),  # Slow convector, higher mass
+            (1.0, 6.0, 0.7),  # Fast convector, low mass
+            (2.5, 4.0, 1.2),  # Standard convector
+            (4.0, 2.8, 1.8),  # Slow convector, higher mass
         ],
         HeatingType.FORCED_AIR: [
-            (0.5, 1.80, 12.0, 0.4),  # Very fast forced air, minimal mass
-            (1.5, 1.20, 8.0, 0.8),  # Standard forced air
-            (3.0, 0.85, 5.5, 1.3),  # Slow forced air, higher mass building
+            (0.5, 12.0, 0.4),  # Very fast forced air, minimal mass
+            (1.5, 8.0, 0.8),  # Standard forced air
+            (3.0, 5.5, 1.3),  # Slow forced air, higher mass building
         ],
     }
 
@@ -390,28 +390,18 @@ def calculate_initial_pid(
     # Find bracketing reference points for interpolation
     tau = thermal_time_constant if thermal_time_constant > 0 else 2.0
 
-    # Kp scaling: Kp ∝ 1/(tau × √tau)
-    # Rationale:
-    #   - Base: Kp ∝ 1/tau (Ziegler-Nichols for first-order systems)
-    #   - Additional √tau factor accounts for thermal mass damping
-    #   - Higher thermal mass needs proportionally lower Kp to prevent oscillation
-    #   - Formula validated against reference profiles from real-world systems
-
-    # If tau is below lowest reference point, use improved scaling from lowest point
+    # If tau is below lowest reference point, scale from lowest point: Ki ∝ 1/tau, Kd ∝ tau
     if tau <= profiles[0][0]:
-        tau_ref, kp_ref, ki_ref, kd_ref = profiles[0]
-        # Scale using improved formulas: Kp ∝ 1/(tau × √tau), Ki ∝ 1/tau, Kd ∝ tau
+        tau_ref, ki_ref, kd_ref = profiles[0]
         tau_ratio = tau_ref / tau
-        Kp = kp_ref * tau_ratio * (tau_ratio**0.5)  # Kp ∝ 1/(tau × √tau)
-        Ki = ki_ref * tau_ratio  # Ki ∝ 1/tau
-        Kd = kd_ref / tau_ratio  # Kd ∝ tau
-    # If tau is above highest reference point, use improved scaling from highest point
+        Ki = ki_ref * tau_ratio
+        Kd = kd_ref / tau_ratio
+    # If tau is above highest reference point, scale from highest point the same way
     elif tau >= profiles[-1][0]:
-        tau_ref, kp_ref, ki_ref, kd_ref = profiles[-1]
+        tau_ref, ki_ref, kd_ref = profiles[-1]
         tau_ratio = tau_ref / tau
-        Kp = kp_ref * tau_ratio * (tau_ratio**0.5)  # Kp ∝ 1/(tau × √tau)
-        Ki = ki_ref * tau_ratio  # Ki ∝ 1/tau
-        Kd = kd_ref / tau_ratio  # Kd ∝ tau
+        Ki = ki_ref * tau_ratio
+        Kd = kd_ref / tau_ratio
     # Otherwise, interpolate between bracketing reference points
     else:
         # Find bracketing points
@@ -424,15 +414,16 @@ def calculate_initial_pid(
                 break
 
         # Linear interpolation between reference points
-        tau_lower, kp_lower, ki_lower, kd_lower = lower_profile
-        tau_upper, kp_upper, ki_upper, kd_upper = upper_profile
+        tau_lower, ki_lower, kd_lower = lower_profile
+        tau_upper, ki_upper, kd_upper = upper_profile
 
         # Interpolation factor (0.0 at lower, 1.0 at upper)
         alpha = (tau - tau_lower) / (tau_upper - tau_lower)
 
-        Kp = kp_lower + alpha * (kp_upper - kp_lower)
         Ki = ki_lower + alpha * (ki_upper - ki_lower)
         Kd = kd_lower + alpha * (kd_upper - kd_lower)
+
+    Kp = 0.5 * Ki * tau
 
     # Apply power and supply temperature scaling if configured
     # Undersized systems or low supply temps need higher gains
@@ -541,7 +532,7 @@ def calculate_initial_ke(
     # These are multiplicative factors (not absolute values), applied to base_ke
     # No scaling needed for v0.7.1 - these remain as dimensionless multipliers
     heating_type_factors = {
-        HeatingType.FLOOR_HYDRONIC: 2.0,  # Slow response + P-on-M: E-term must carry more steady-state load
+        HeatingType.FLOOR_HYDRONIC: 2.0,  # Slow response: E-term must carry more steady-state load
         HeatingType.RADIATOR: 1.0,  # Baseline
         HeatingType.CONVECTOR: 0.8,  # Faster response - less Ke needed
         HeatingType.FORCED_AIR: 0.6,  # Fast response - minimal Ke needed

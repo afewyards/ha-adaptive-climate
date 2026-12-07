@@ -7,6 +7,7 @@ Exposed via `extra_state_attributes`. Structure: flat restoration fields + group
 {
     # Flat restoration (required for RestoreEntity)
     "integral": 5.2,
+    "proportional": -1.5,           # Kp × error, output only (not restored); its presence marks the Kp migration as done
     "pid_history": [...],
     "outdoor_temp_lagged": 8.5,
     "cycle_count": 52,              # or {"heater": 42, "cooler": 10}

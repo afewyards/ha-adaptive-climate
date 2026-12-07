@@ -2262,6 +2262,7 @@ def test_build_state_attributes_new_structure():
     thermostat = MagicMock()
     thermostat._control_output = 45.0
     thermostat.pid_control_i = 5.0
+    thermostat.pid_control_p = -2.5
 
     # PID controller
     thermostat._pid_controller = MagicMock()
@@ -2322,6 +2323,7 @@ def test_build_state_attributes_new_structure():
     # Flat restoration fields should be present
     assert "integral" in attrs
     assert attrs["integral"] == 5.0
+    assert attrs["proportional"] == -2.5
     assert "outdoor_temp_lagged" in attrs
     assert attrs["outdoor_temp_lagged"] == 10.0
     assert "control_output" in attrs

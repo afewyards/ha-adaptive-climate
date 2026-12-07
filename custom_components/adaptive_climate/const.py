@@ -119,6 +119,7 @@ class PIDChangeReason(StrEnum):
     SETPOINT_BOOST = "setpoint_boost"  # Integral boost/decay from setpoint change
     HUMIDITY_DECAY = "humidity_decay"  # Integral decay during humidity pause
     MODE_SWITCH = "mode_switch"  # Integral reset on HVAC mode switch
+    KP_MIGRATION = "kp_migration"  # One-time Kp reset to physics for a state saved without a P term
 
 
 # Mapping of PID change reasons to their initiating actor
@@ -138,6 +139,7 @@ REASON_TO_ACTOR: dict[PIDChangeReason, PIDChangeActor] = {
     PIDChangeReason.SETPOINT_BOOST: PIDChangeActor.USER,
     PIDChangeReason.HUMIDITY_DECAY: PIDChangeActor.SYSTEM,
     PIDChangeReason.MODE_SWITCH: PIDChangeActor.USER,
+    PIDChangeReason.KP_MIGRATION: PIDChangeActor.SYSTEM,
 }
 
 DEFAULT_NAME = "Adaptive Climate"
@@ -339,8 +341,8 @@ COOLING_TYPE_CHARACTERISTICS = {
 # Adaptive learning PID limits
 # These ensure PID values stay within safe operating ranges
 PID_LIMITS = {
-    "kp_min": 0.01,  # below every physics-init Kp, so a learned step is never clamped upward
-    "kp_max": 500.0,
+    "kp_min": 0.2,  # below every physics-init Kp, so a learned step is never clamped upward
+    "kp_max": 40.0,
     "ki_min": 0.0,
     "ki_max": 1000.0,  # Increased from 100.0 to 1000.0 in v0.7.0 (100x scaling for hourly units)
     "kd_min": 0.0,

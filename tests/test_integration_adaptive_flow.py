@@ -63,7 +63,7 @@ def test_cycle_metrics_to_pid_adjustment(adaptive_learner):
         adaptive_learner.add_cycle_metrics(metrics)
 
     # Initial PID values
-    kp, ki, kd = 100.0, 20.0, 2.0
+    kp, ki, kd = 10.0, 20.0, 2.0
 
     # Calculate adjustment
     result = adaptive_learner.calculate_pid_adjustment(kp, ki, kd)
@@ -223,7 +223,7 @@ def test_slow_rise_time_increases_kp():
         )
         learner.add_cycle_metrics(metrics)
 
-    kp, ki, kd = 80.0, 15.0, 4.0
+    kp, ki, kd = 8.0, 15.0, 4.0
     result = learner.calculate_pid_adjustment(kp, ki, kd)
 
     assert result is not None
@@ -485,7 +485,7 @@ def test_adaptive_pid_applied_to_controller(adaptive_learner, pid):
     assert pid._Kd == result["kd"]
 
     # Verify PID still works after update
-    # First call initializes PID (P=0 with P-on-M since no previous measurement)
+    # First call initializes PID
     output1, updated1 = pid.calc(19.0, 21.0, input_time=0.0, last_input_time=None)
     assert updated1 is True
     # Second call allows integral to accumulate

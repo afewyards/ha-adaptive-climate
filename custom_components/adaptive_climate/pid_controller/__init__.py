@@ -58,7 +58,7 @@ class PID:
         integral_exp_decay_tau=None,
         heating_type="radiator",
     ):
-        """A proportional-integral-derivative controller using P-on-M (proportional-on-measurement).
+        """A PID controller with P on the error and D on the measurement.
         :param kp: Proportional coefficient.
         :type kp: float
         :param ki: Integral coefficient in units of %/(°C·hour).
@@ -157,6 +157,7 @@ class PID:
         # Store output before switching to OFF for bumpless transfer
         if self._mode == "AUTO" and new_mode == "OFF":
             self._last_output_before_off = self._output
+            self._proportional = 0.0
         # Clear samples when switching from OFF to AUTO to prevent stale data
         if self._mode == "OFF" and new_mode == "AUTO":
             self.clear_samples()
@@ -647,13 +648,7 @@ class PID:
             fade = 1.0 + self._error / self._cold_tolerance if self._cold_tolerance > 0 else 0.0
             self._external *= max(0.0, fade)
 
-        # Calculate proportional term using P-on-M (proportional-on-measurement)
-        # P-on-M: proportional term based on negative derivative of measurement
-        # This eliminates output spikes when setpoint changes
-        if self._last_input is not None and self._dt != 0:
-            self._proportional = -self._Kp * self._input_diff
-        else:
-            self._proportional = 0.0
+        self._proportional = self._Kp * self._error
 
         # Apply bumpless transfer if transitioning from OFF to AUTO
         # This must be done after P and E terms are calculated but before integral updates
@@ -665,7 +660,7 @@ class PID:
         if self._dt >= MIN_DT_FOR_DERIVATIVE:
             # Back-calculation anti-windup: prevent windup when saturated AND error drives further saturation
             # Allow wind-down when error opposes saturation (e.g., saturated high but error negative)
-            # P-on-M: integrate continuously, no reset on setpoint change
+            # Integrate continuously, no reset on setpoint change
             # Directional saturation check: only block integration when saturated AND error drives further saturation
             saturated_high = self._last_output >= self._out_max and self._error > 0
             saturated_low = self._last_output <= self._out_min and self._error < 0

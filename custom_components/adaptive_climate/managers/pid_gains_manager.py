@@ -164,8 +164,7 @@ class PIDStateManager:
         # Update stored gains
         self._set_gains_for_mode(resolved_mode, new_gains)
 
-        # Sync to PID controller
-        self._sync_gains_to_controller(new_gains)
+        self.sync_to_controller()
 
         # Record snapshot only if gains differ from last entry (dedup)
         if not self._gains_match_last_entry(new_gains, resolved_mode):
@@ -200,6 +199,10 @@ class PIDStateManager:
         # Enforce history size limit (FIFO)
         if len(self._pid_history[mode_key]) > PID_HISTORY_SIZE:
             self._pid_history[mode_key] = self._pid_history[mode_key][-PID_HISTORY_SIZE:]
+
+    def sync_to_controller(self) -> None:
+        """Put the current HVAC mode's gains on the controller."""
+        self._sync_gains_to_controller(self.get_gains())
 
     def get_gains(self, mode: HVACMode | None = None) -> PIDGains:
         """Get current gains for mode.

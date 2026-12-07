@@ -539,7 +539,7 @@ def _undershoot_cycle(undershoot=0.5):
 class TestAutoApplyStepSize:
     """Auto-apply runs at low confidence, so a single apply must not amplify the rule step."""
 
-    KP, KI, KD = 100.0, 10.0, 2.0
+    KP, KI, KD = 10.0, 10.0, 2.0
 
     def _learner(self, cycles=8):
         learner = AdaptiveLearner(heating_type=HEATING_TYPE_FLOOR_HYDRONIC)

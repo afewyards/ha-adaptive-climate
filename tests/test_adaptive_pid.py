@@ -25,7 +25,7 @@ def test_high_overshoot_reducing_kp():
         learner.add_cycle_metrics(metrics)
 
     # Initial PID values (v0.7.0: kd_max reduced to 5.0)
-    kp, ki, kd = 100.0, 20.0, 2.0
+    kp, ki, kd = 10.0, 20.0, 2.0
 
     # Calculate adjustments
     result = learner.calculate_pid_adjustment(kp, ki, kd)
@@ -53,7 +53,7 @@ def test_slow_response_increasing_kp():
         learner.add_cycle_metrics(metrics)
 
     # Initial PID values
-    kp, ki, kd = 100.0, 20.0, 10.0
+    kp, ki, kd = 10.0, 20.0, 10.0
 
     # Calculate adjustments
     result = learner.calculate_pid_adjustment(kp, ki, kd)

@@ -416,6 +416,10 @@ class PIDTuningManager:
                 f"(history has {len(history)} entr{'y' if len(history) == 1 else 'ies'})"
             )
 
+        if history[-1].get("reason") == PIDChangeReason.KP_MIGRATION.value:
+            # The entry before it holds a Kp from the old scale, and the migration would not run again
+            raise HomeAssistantError(f"{self._state.entity_id}: The Kp reset to physics cannot be rolled back")
+
         previous = history[-2]  # [-1] is current, [-2] is previous
 
         _LOGGER.warning(

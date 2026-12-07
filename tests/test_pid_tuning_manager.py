@@ -910,3 +910,25 @@ async def test_rollback_clears_mode_history_and_restarts_cooldown():
     assert learner.get_cycle_count(HVACMode.COOL) == 3
     assert learner._last_adjustment_time is not None
     assert learner._cycles_since_last_adjustment == 0
+
+
+@pytest.mark.asyncio
+async def test_rollback_refused_right_after_kp_reset():
+    """Rolling back the Kp reset would restore an old-scale Kp that is never reset again."""
+    gains_manager = MagicMock()
+    gains_manager.get_history.return_value = [
+        {"kp": 0.36, "ki": 2.0, "kd": 2.0, "reason": "restore"},
+        {"kp": 3.0, "ki": 2.0, "kd": 2.0, "reason": PIDChangeReason.KP_MIGRATION.value},
+    ]
+    manager = PIDTuningManager(
+        thermostat_state=MockPIDTuningManagerState(),
+        pid_controller=MagicMock(spec=PID),
+        gains_manager=gains_manager,
+        async_control_heating=AsyncMock(),
+        async_write_ha_state=AsyncMock(),
+    )
+
+    with pytest.raises(Exception, match="cannot be rolled back"):
+        await manager.async_rollback_pid()
+
+    gains_manager.set_gains.assert_not_called()
