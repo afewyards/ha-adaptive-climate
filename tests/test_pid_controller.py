@@ -2776,30 +2776,23 @@ class TestETermSuppressionAboveSetpoint:
         # Verify error is zero
         assert pid.error == 0, f"Error should be 0 (at setpoint), got {pid.error}"
 
-    def test_e_term_suppression_edge_case(self):
-        """Test E term suppression at error boundary (-0.1°C).
+    def test_e_term_fades_out_across_tolerance_band(self):
+        """E term shrinks linearly above setpoint and is 0 at cold_tolerance."""
+        pid = PID(kp=10, ki=1.0, kd=2.0, ke=0.25, out_min=0, out_max=100, cold_tolerance=0.4)
+        full = 0.25 * (20.0 - 0.0)
 
-        Even a small negative error (slightly above setpoint) should suppress E term.
-        """
-        # Create PID with Ke enabled
-        pid = PID(kp=10, ki=1.0, kd=2.0, ke=0.25, out_min=0, out_max=100)
+        pid.calc(input_val=20.1, set_point=20.0, input_time=0.0, last_input_time=None, ext_temp=0.0)
+        assert pid.external == pytest.approx(full * 0.75)
 
-        # Scenario: Indoor temp just barely above setpoint
-        # Setpoint = 20°C, Current temp = 20.1°C (error = -0.1°C)
-        # Outdoor temp = 0°C (very cold, would normally give high E term)
-        indoor_temp = 20.1
-        setpoint = 20.0
-        outdoor_temp = 0.0
+        pid.calc(input_val=20.4, set_point=20.0, input_time=60.0, last_input_time=0.0, ext_temp=0.0)
+        assert pid.external == pytest.approx(0.0, abs=1e-9)
 
-        output, _ = pid.calc(
-            input_val=indoor_temp, set_point=setpoint, input_time=0.0, last_input_time=None, ext_temp=outdoor_temp
-        )
+    def test_e_term_zero_above_setpoint_without_tolerance(self):
+        """With no tolerance band there is nothing to fade over, so the E term cuts at setpoint."""
+        pid = PID(kp=10, ki=1.0, kd=2.0, ke=0.25, out_min=0, out_max=100, cold_tolerance=0.0)
 
-        # E term should be 0 even for tiny negative error
-        assert pid.external == 0.0, f"E term should be 0 for any negative error, got {pid.external}"
-
-        # Verify error is negative (above setpoint)
-        assert pid.error < 0, f"Error should be negative, got {pid.error}"
+        pid.calc(input_val=20.1, set_point=20.0, input_time=0.0, last_input_time=None, ext_temp=0.0)
+        assert pid.external == 0.0
 
 
 class TestToleranceClampingWithNegativeIntegral:

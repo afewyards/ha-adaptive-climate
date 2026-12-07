@@ -639,12 +639,12 @@ class PID:
         # Compensate losses due to external temperature and wind
         # Formula: external = Ke * dext + Ke_wind * wind_speed * dext
         # Wind increases heat loss proportionally to temperature difference
-        # Only apply outdoor compensation when at or below setpoint
-        # When above setpoint (error < 0), the room has enough thermal energy
-        if self._error >= 0:
-            self._external = self._Ke * self._dext + self._Ke_wind * self._wind_speed * self._dext
-        else:
-            self._external = 0.0
+        # Above setpoint the compensation fades out linearly over cold_tolerance, reaching 0
+        # where the output clamp takes over. A hard cut at the setpoint makes the output jump.
+        self._external = self._Ke * self._dext + self._Ke_wind * self._wind_speed * self._dext
+        if self._error < 0:
+            fade = 1.0 + self._error / self._cold_tolerance if self._cold_tolerance > 0 else 0.0
+            self._external *= max(0.0, fade)
 
         # Calculate proportional term using P-on-M (proportional-on-measurement)
         # P-on-M: proportional term based on negative derivative of measurement
