@@ -2142,7 +2142,7 @@ def test_pid_limits():
     assert PID_LIMITS["ke_max"] == 2.0, f"ke_max should be 2.0, got {PID_LIMITS['ke_max']}"
 
     # Verify existing limits (note: ki_max, kd_max, and ke_max changed in v0.7.0 and v0.7.1)
-    assert PID_LIMITS["kp_min"] == 10.0
+    assert PID_LIMITS["kp_min"] == 0.01
     assert PID_LIMITS["kp_max"] == 500.0
     assert PID_LIMITS["ki_min"] == 0.0
     assert PID_LIMITS["ki_max"] == 1000.0  # Increased from 100.0 in v0.7.0 (issue 1.4)

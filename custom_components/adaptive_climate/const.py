@@ -333,7 +333,7 @@ COOLING_TYPE_CHARACTERISTICS = {
 # Adaptive learning PID limits
 # These ensure PID values stay within safe operating ranges
 PID_LIMITS = {
-    "kp_min": 10.0,
+    "kp_min": 0.01,  # below every physics-init Kp, so a learned step is never clamped upward
     "kp_max": 500.0,
     "ki_min": 0.0,
     "ki_max": 1000.0,  # Increased from 100.0 to 1000.0 in v0.7.0 (100x scaling for hourly units)

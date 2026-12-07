@@ -342,6 +342,21 @@ def test_pid_limits_enforced_on_low_values():
     assert result["kd"] >= PID_LIMITS["kd_min"], f"Kd {result['kd']} below min"
 
 
+def test_overshoot_lowers_physics_scale_kp():
+    """A Kp at physics-init scale is lowered by an overshoot step, not clamped upward."""
+    learner = AdaptiveLearner()
+
+    for _ in range(MIN_CYCLES_FOR_LEARNING):
+        learner.add_cycle_metrics(
+            CycleMetrics(overshoot=1.0, undershoot=0.0, settling_time=30.0, oscillations=5, rise_time=20.0)
+        )
+
+    result = learner.calculate_pid_adjustment(0.3, 1.9, 2.5)
+
+    assert result is not None
+    assert result["kp"] < 0.3
+
+
 # =============================================================================
 # Test: Thermal Rate Learning
 # =============================================================================
