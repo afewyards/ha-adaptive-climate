@@ -450,7 +450,7 @@ class PIDStateManager:
     # ── Integral management ────────────────────────────────────────────────
 
     def _clamp_integral(self) -> None:
-        """Clamp PID integral to [out_min - E - F, out_max - E - F].
+        """Clamp PID integral to [out_min - E - F, out_max - E + F].
 
         Must be called after every external integral mutation so the integral
         never escapes the controller's anti-windup bounds, even when E or F

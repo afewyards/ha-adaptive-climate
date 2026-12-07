@@ -357,7 +357,8 @@ class PID:
             external: Current external (Ke) term value.
             feedforward: Current feedforward (F) term value.
         """
-        i_max = self._out_max - external - feedforward
+        # F is subtracted from the output, so it adds headroom at the top
+        i_max = self._out_max - external + feedforward
         i_min = self._out_min - external - feedforward
         self._integral = max(min(self._integral, i_max), i_min)
 
@@ -411,7 +412,7 @@ class PID:
 
         # Clamp to valid range accounting for external and feedforward terms
         required_integral = max(
-            min(required_integral, self._out_max - self._external - self._feedforward),
+            min(required_integral, self._out_max - self._external + self._feedforward),
             self._out_min - self._external - self._feedforward,
         )
 
@@ -719,13 +720,12 @@ class PID:
                     self._integral *= math.exp(-dt_hours / self._integral_exp_decay_tau)
 
             # Integral clamping accounts for external and feedforward terms to ensure total output respects bounds
-            # Formula: I_max = out_max - E - F, I_min = out_min - E - F
-            # This ensures P + I + D + E - F stays within [out_min, out_max]
-            # After v0.7.0 Ke reduction (100x), E typically <1%, leaving >99% headroom for integral
-            # Feedforward (F) reduces available headroom when thermal coupling is active
+            # Formula: I_max = out_max - E + F, I_min = out_min - E - F
+            # F is subtracted from the output, so the upper bound adds it back: I + E - F can still reach out_max.
+            # The lower bound keeps -F so an active feedforward never pushes the integral up.
             # Note: Clamping always runs (not just when accumulating) to handle feedforward changes
             self._integral = max(
-                min(self._integral, self._out_max - self._external - self._feedforward),
+                min(self._integral, self._out_max - self._external + self._feedforward),
                 self._out_min - self._external - self._feedforward,
             )
 

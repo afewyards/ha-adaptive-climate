@@ -1473,15 +1473,12 @@ class TestPIDFeedforward:
         pid2.set_feedforward(30.0)
         output_after_ff, _ = pid2.calc(input_val=18.0, set_point=20.0, input_time=7200.0, last_input_time=3600.0)
 
-        # Now: I clamped to (100 - 0 - 30) = 70 max
-        # Output = P + I + D + E - F = 0 + 70 + 0 + 0 - 30 = 40
-        # But integral was already 100, now clamped to 70
-        # After clamp: Output = 0 + 70 + 0 + 0 - 30 = 40
-        assert output_after_ff < output_before_ff
-        assert output_after_ff == pytest.approx(40.0, abs=1.0)
+        # Integral stays at 100 (it was saturated, so it did not integrate this step)
+        # Output = P + I + D + E - F = 0 + 100 + 0 + 0 - 30 = 70
+        assert output_after_ff == pytest.approx(70.0, abs=1.0)
 
     def test_pid_antiwindup_accounts_for_feedforward(self):
-        """Test integral clamping: I_max = out_max - E - F."""
+        """Test integral clamping: I_max = out_max - E + F, so a saturated zone still reaches full output."""
         pid = PID(kp=10, ki=100.0, kd=0, ke=0.005, out_min=0, out_max=100)
 
         # Initialize with outdoor temp - use same input as second call to get P=0
@@ -1496,13 +1493,12 @@ class TestPIDFeedforward:
         pid.calc(input_val=15.0, set_point=20.0, input_time=3600.0, last_input_time=0.0, ext_temp=5.0)
 
         # I should accumulate: Ki * error * dt_hours = 100 * 5.0 * 1.0 = 500
-        # But clamped to: out_max - E - F = 100 - 0.075 - 25 = 74.925
-        assert pid.integral == pytest.approx(74.925, abs=0.1)
+        # But clamped to: out_max - E + F = 100 - 0.075 + 25 = 124.925
+        assert pid.integral == pytest.approx(124.925, abs=0.1)
 
-        # Total output: P + I + D + E - F = 0 + 74.925 + 0 + 0.075 - 25 = 50
+        # Total output: P + I + D + E - F = 0 + 124.925 + 0 + 0.075 - 25 = 100
         # P = 0 because input_val didn't change (P-on-M)
-        # Final clamp to [0, 100]
-        assert pid._output == pytest.approx(50.0, abs=0.5)
+        assert pid._output == pytest.approx(100.0, abs=0.5)
 
     def test_feedforward_zero_default_behavior(self):
         """Test that zero feedforward doesn't change existing PID behavior."""
