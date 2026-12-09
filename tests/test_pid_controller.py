@@ -1,5 +1,7 @@
 """Tests for PID controller."""
 
+import math
+
 import pytest
 import sys
 from pathlib import Path
@@ -8,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "custom_components" / "adaptive_climate"))
 
 from pid_controller import PID
+from pid_controller.integral_drain import INTEGRAL_DRAIN_ARRIVAL_HOLD
 
 
 class TestPIDController:
@@ -1787,6 +1790,130 @@ class TestExponentialIntegralDecay:
         )
 
 
+class TestArmedIntegralDrain:
+    """A positive integral above setpoint only drains fast while armed."""
+
+    KI = 10.0
+    TAU = 0.18
+    MULT = 3.0
+    DT_H = 300.0 / 3600.0
+    HOLD_STEPS = int(INTEGRAL_DRAIN_ARRIVAL_HOLD // 300)
+
+    def _pid(self, integral=30.0, **kwargs):
+        params = {
+            "kp": 0,
+            "ki": self.KI,
+            "kd": 0,
+            "out_min": 0,
+            "out_max": 100,
+            "cold_tolerance": 0.3,
+            "integral_decay_multiplier": self.MULT,
+            "integral_exp_decay_tau": self.TAU,
+        }
+        pid = PID(**(params | kwargs))
+        pid.integral = integral
+        return pid
+
+    def _run(self, pid, readings, ext_temp=None):
+        """Feed (temp, setpoint) readings 300 s apart; return the integral after each."""
+        integrals = []
+        for n, (temp, sp) in enumerate(readings, start=1):
+            pid.calc(temp, sp, input_time=n * 300.0, last_input_time=(n - 1) * 300.0, ext_temp=ext_temp)
+            integrals.append(pid.integral)
+        return integrals
+
+    def _plain(self, integral, error):
+        return integral + self.KI * error * self.DT_H
+
+    def _fast(self, integral, error):
+        return (integral + self.KI * error * self.DT_H * self.MULT) * math.exp(-self.DT_H / self.TAU)
+
+    def test_plain_crossing_from_hold_does_not_drain(self):
+        i = self._run(self._pid(), [(20.0, 20.0), (19.9, 20.0), (20.1, 20.0), (20.2, 20.0)])
+        assert i[2] == pytest.approx(self._plain(i[1], -0.1))
+        assert i[3] == pytest.approx(self._plain(i[2], -0.2))
+        assert i[3] > 29.0
+
+    def test_setpoint_raise_arms_drain(self):
+        i = self._run(self._pid(), [(20.0, 20.0), (20.0, 20.5), (20.6, 20.5)])
+        assert i[2] == pytest.approx(self._fast(i[1], -0.1))
+
+    def test_deep_sag_arms_drain(self):
+        i = self._run(self._pid(), [(20.0, 20.0), (19.3, 20.0), (20.1, 20.0)])
+        assert i[2] == pytest.approx(self._fast(i[1], -0.1))
+
+    def test_shallow_sag_does_not_arm(self):
+        i = self._run(self._pid(), [(20.0, 20.0), (19.5, 20.0), (20.1, 20.0)])
+        assert i[2] == pytest.approx(self._plain(i[1], -0.1))
+
+    @pytest.mark.parametrize(("back_to", "still_armed"), [(19.9, True), (19.8, False)])
+    def test_disarms_once_back_below_setpoint(self, back_to, still_armed):
+        i = self._run(self._pid(), [(20.0, 20.0), (20.0, 20.5), (20.6, 20.5), (back_to + 0.5, 20.5), (20.6, 20.5)])
+        expected = self._fast if still_armed else self._plain
+        assert i[4] == pytest.approx(expected(i[3], -0.1))
+
+    def test_first_calc_does_not_arm(self):
+        """A restored integral with the room above setpoint is not drained on start."""
+        i = self._run(self._pid(), [(20.1, 20.0), (20.1, 20.0)])
+        assert i[1] == pytest.approx(self._plain(i[0], -0.1))
+
+    def test_cooling_drains_without_arming(self):
+        i = self._run(self._pid(integral=-30.0, out_min=-100, out_max=0), [(20.0, 20.0), (19.9, 20.0)])
+        assert i[1] == pytest.approx(self._fast(i[0], 0.1))
+
+    def test_cooling_drains_positive_integral_without_arming(self):
+        """In COOL a positive integral needs Ke > 0 and outdoor above setpoint, else the clamp holds it at 0."""
+        pid = self._pid(integral=3.0, ke=0.5, out_min=-100, out_max=0)
+        i = self._run(pid, [(24.0, 24.0), (24.1, 24.0)], ext_temp=32.0)
+        assert i[0] == pytest.approx(3.0)
+        assert i[1] == pytest.approx(self._fast(i[0], -0.1))
+
+    @pytest.mark.parametrize(("in_band", "drains"), [(HOLD_STEPS - 1, True), (HOLD_STEPS + 1, False)])
+    def test_arm_expires_after_calm_arrival(self, in_band, drains):
+        """Raised, then held just below setpoint: a crossing only drains within the hold time."""
+        i = self._run(self._pid(), [(20.0, 20.0), (20.0, 20.5)] + [(20.4, 20.5)] * in_band + [(20.6, 20.5)])
+        expected = self._fast if drains else self._plain
+        assert i[-1] == pytest.approx(expected(i[-2], -0.1))
+
+    @pytest.mark.parametrize(("falls_to", "restarts"), [(20.2, True), (20.3, False)])
+    def test_only_a_two_step_fall_restarts_arrival_clock(self, falls_to, restarts):
+        arrival = [(20.4, 20.5)] * (self.HOLD_STEPS - 1) + [(falls_to, 20.5)] + [(20.4, 20.5)] * 2
+        i = self._run(self._pid(), [(20.0, 20.0), (20.0, 20.5), *arrival, (20.6, 20.5)])
+        expected = self._fast if restarts else self._plain
+        assert i[-1] == pytest.approx(expected(i[-2], -0.1))
+
+    def test_arm_on_rapid_call_reaches_next_sensor_calc(self):
+        """A setpoint change usually reaches calc less than 5 s after the last call, with I frozen."""
+        pid = self._pid()
+        pid.calc(20.0, 20.0, input_time=300.0, last_input_time=0.0)
+        before = pid.integral
+        pid.calc(20.0, 20.5, input_time=302.0, last_input_time=300.0)
+        assert pid.integral == before
+        pid.calc(20.6, 20.5, input_time=602.0, last_input_time=302.0)
+        assert pid.integral == pytest.approx(self._fast(before, -0.1))
+
+    @pytest.mark.parametrize("temp", [20.1, 19.9])
+    def test_safety_net_needs_the_fast_drain(self, temp):
+        """Untuned radiator zone, I above its 40 % threshold: plain rate on a crossing and below setpoint."""
+        pid = self._pid(integral=50.0)
+        i = self._run(pid, [(20.0, 20.0), (temp, 20.0)])
+        assert pid.should_apply_decay()
+        assert i[1] == pytest.approx(self._plain(i[0], 20.0 - temp))
+
+    def test_small_cold_tolerance_can_disarm(self):
+        readings = [(20.0, 20.0), (19.8, 20.0), (20.1, 20.0), (19.8, 20.0), (20.1, 20.0)]
+        i = self._run(self._pid(cold_tolerance=0.05), readings)
+        assert i[2] == pytest.approx(self._fast(i[1], -0.1))
+        assert i[4] == pytest.approx(self._plain(i[3], -0.1))
+
+    def test_clear_samples_disarms(self):
+        pid = self._pid()
+        self._run(pid, [(20.0, 20.0), (20.0, 20.5)])
+        pid.clear_samples()
+        before = pid.integral
+        assert self._run(pid, [(20.6, 20.5)])[0] == pytest.approx(self._plain(before, -0.1))
+
+
 class TestOutputClampingOnWrongSide:
     """Test output clamping when temperature is on wrong side of setpoint."""
 
@@ -2063,20 +2190,20 @@ class TestOutputClampingOnWrongSide:
         initial_integral = pid.integral
         assert initial_integral > 30.0, f"Integral should be above 30%, got {initial_integral}"
 
-        # Move to 25% progress through tolerance zone
-        # cold_tolerance = 0.5, so tolerance edge is at error=0.5 (temp=19.5)
-        # 25% progress means error = 0.5 * (1 - 0.25) = 0.375 (temp=19.625)
+        # The build-up sag armed the fast drain; the safety net only shapes it above setpoint.
+        # cold_tolerance = 0.5, so tolerance edge is at error=-0.5 (temp=20.5)
+        # 25% progress means error = -0.5 * (1 - 0.25) = -0.375 (temp=20.375)
         t1 = base_time + 1000
-        pid.calc(19.625, 20.0, input_time=t1, last_input_time=base_time + 900)
+        pid.calc(20.375, 20.0, input_time=t1, last_input_time=base_time + 900)
 
         # Calculate expected decay
         # progress = (0.5 - 0.375) / 0.5 = 0.25
         # shaped_progress = 0.25^2.0 = 0.0625
         # effective_decay = 1 + 0.0625 * (1.5 - 1) = 1.03125
         # Expected integral change: Ki * error * dt * effective_decay
-        # Ki=100, error=0.375, dt=100/3600=0.02778 hours
-        # delta_I = 100 * 0.375 * 0.02778 * 1.03125 ≈ 1.074
-        expected_delta = 100 * 0.375 * (100 / 3600) * 1.03125
+        # Ki=100, error=-0.375, dt=100/3600=0.02778 hours
+        # delta_I = 100 * -0.375 * 0.02778 * 1.03125 ≈ -1.074
+        expected_delta = 100 * -0.375 * (100 / 3600) * 1.03125
         expected_integral = initial_integral + expected_delta
 
         assert pid.integral == pytest.approx(expected_integral, abs=0.01)
@@ -2107,19 +2234,19 @@ class TestOutputClampingOnWrongSide:
         initial_integral = pid.integral
         assert initial_integral > 60.0, f"Integral should be above 60%, got {initial_integral}"
 
-        # Move to 25% progress through tolerance zone
-        # cold_tolerance = 0.15, so tolerance edge is at error=0.15 (temp=19.85)
-        # 25% progress means error = 0.15 * (1 - 0.25) = 0.1125 (temp=19.8875)
+        # The build-up sag armed the fast drain; the safety net only shapes it above setpoint.
+        # cold_tolerance = 0.15, so tolerance edge is at error=-0.15 (temp=20.15)
+        # 25% progress means error = -0.15 * (1 - 0.25) = -0.1125 (temp=20.1125)
         t1 = base_time + 1200
-        pid.calc(19.8875, 20.0, input_time=t1, last_input_time=base_time + 1100)
+        pid.calc(20.1125, 20.0, input_time=t1, last_input_time=base_time + 1100)
 
         # Calculate expected decay
         # progress = (0.15 - 0.1125) / 0.15 = 0.25
         # shaped_progress = 0.25^0.5 = 0.5
         # effective_decay = 1 + 0.5 * (1.5 - 1) = 1.25
         # Expected integral change: Ki * error * dt * effective_decay
-        # Ki=100, error=0.1125, dt=100/3600=0.02778 hours
-        expected_delta = 100 * 0.1125 * (100 / 3600) * 1.25
+        # Ki=100, error=-0.1125, dt=100/3600=0.02778 hours
+        expected_delta = 100 * -0.1125 * (100 / 3600) * 1.25
         expected_integral = initial_integral + expected_delta
 
         assert pid.integral == pytest.approx(expected_integral, abs=0.01)
@@ -2181,15 +2308,14 @@ class TestOutputClampingOnWrongSide:
         initial_integral = pid.integral
         assert initial_integral > 40.0, f"Integral should be above 40%, got {initial_integral}"
 
-        # Move exactly to setpoint (error = 0)
-        # This is just before crossing setpoint (error slightly positive)
+        # Move exactly to setpoint (error = 0), just past it: the build-up sag armed the fast drain
         t1 = base_time + 900
-        pid.calc(19.999, 20.0, input_time=t1, last_input_time=base_time + 800)
+        pid.calc(20.001, 20.0, input_time=t1, last_input_time=base_time + 800)
 
         # At setpoint: progress ≈ 1, shaped_progress ≈ 1 (for decay_exponent=1.0), effective_decay = 1.5
         # Expected: Ki * error * dt * 1.5
-        # error = 0.001
-        expected_delta = 100 * 0.001 * (100 / 3600) * 1.5
+        # error = -0.001
+        expected_delta = 100 * -0.001 * (100 / 3600) * 1.5
         expected_integral = initial_integral + expected_delta
 
         assert pid.integral == pytest.approx(expected_integral, abs=0.01)
@@ -2251,8 +2377,8 @@ class TestPIDClampingStateTracking:
 
         assert pid.integral > 30.0, f"Integral should be above 30%, got {pid.integral}"
 
-        # Temperature within cold_tolerance triggers safety net decay
-        pid.calc(19.6, 20.0, input_time=base_time + 2100, last_input_time=base_time + 2000)
+        # Temperature within cold_tolerance above setpoint, drain armed by the build-up sag, triggers safety net decay
+        pid.calc(20.4, 20.0, input_time=base_time + 2100, last_input_time=base_time + 2000)
 
         assert pid.should_apply_decay() is True
         assert pid.was_clamped is True
@@ -2310,7 +2436,7 @@ class TestPIDClampingStateTracking:
             pid.calc(18.0, 20.0, input_time=t, last_input_time=t - 100 if i > 0 else None)
 
         # First, trigger safety net
-        pid.calc(19.6, 20.0, input_time=base_time + 2100, last_input_time=base_time + 2000)
+        pid.calc(20.4, 20.0, input_time=base_time + 2100, last_input_time=base_time + 2000)
         assert pid.clamp_reason == "safety_net"
 
         # Then trigger tolerance clamp (temp beyond tolerance)
@@ -2349,8 +2475,8 @@ class TestPIDClampingStateTracking:
 
         assert pid.integral > 30.0, f"Integral should be above 30%, got {pid.integral}"
 
-        # Step 1: Temperature within tolerance triggers safety_net first
-        pid.calc(19.6, 20.0, input_time=base_time + 2100, last_input_time=base_time + 2000)
+        # Step 1: Temperature within tolerance above setpoint triggers safety_net first
+        pid.calc(20.4, 20.0, input_time=base_time + 2100, last_input_time=base_time + 2000)
 
         assert pid.was_clamped is True
         assert pid.clamp_reason == "safety_net", "First clamp should be safety_net"
@@ -2364,7 +2490,7 @@ class TestPIDClampingStateTracking:
 
         # Step 3: Back to within tolerance - safety_net triggers again (if integral still > threshold)
         # This demonstrates that clamp_reason tracks the MOST RECENT clamping event
-        pid.calc(19.8, 20.0, input_time=base_time + 2300, last_input_time=base_time + 2200)
+        pid.calc(20.2, 20.0, input_time=base_time + 2300, last_input_time=base_time + 2200)
         assert pid.was_clamped is True, "was_clamped should remain True (sticky)"
         # clamp_reason updates to safety_net since we're back within tolerance and conditions are met
         assert pid.clamp_reason == "safety_net", "clamp_reason updates to most recent clamp event"

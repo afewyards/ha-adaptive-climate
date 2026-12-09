@@ -909,6 +909,19 @@ HEATING_TYPE_EXP_DECAY_TAU = {
     HeatingType.FORCED_AIR: 0.036,  # 1.5 min half-life (3 min cycle / 2)
 }
 
+# Fast drain of a positive integral above setpoint (decay multiplier + exp decay) only runs while armed.
+# Armed by a setpoint increase or a sag deeper than this many cold_tolerances below setpoint.
+INTEGRAL_DRAIN_ARM_SAG_TOLERANCES = 2.0
+# Disarmed once the room has been above setpoint and is back this far (°C) below it.
+# Not 0.1: sensors report in 0.1 steps and float error puts a 0.1 edge on the wrong side.
+INTEGRAL_DRAIN_DISARM_BELOW = 0.15
+# Disarmed when still armed this long (s) after the room first came within INTEGRAL_DRAIN_DISARM_BELOW of setpoint.
+# A floor's overshoot crossing can come hours after arrival, so the hold has to outlast it.
+INTEGRAL_DRAIN_ARRIVAL_HOLD = 10800
+# The hold restarts only when the room falls back this far (°C) below setpoint: two sensor steps,
+# so a one-step flicker while hovering just below setpoint does not keep the drain armed.
+INTEGRAL_DRAIN_ARRIVAL_RESTART_BELOW = 0.25
+
 # Undershoot detection thresholds by heating type
 # Unified configuration for both real-time mode (debt accumulation) and cycle mode (approach failure)
 # Slower systems (high thermal mass) get longer time thresholds and higher debt thresholds

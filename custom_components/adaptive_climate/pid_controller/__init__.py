@@ -4,6 +4,8 @@ import logging
 import math
 from time import monotonic
 
+from .integral_drain import IntegralDrainGate
+
 _LOGGER = logging.getLogger(__name__)
 
 # Import constants with fallback for test environment
@@ -138,6 +140,7 @@ class PID:
         self._integral_exp_decay_tau = integral_exp_decay_tau
         self._heating_type = heating_type
         self._auto_apply_count = 0
+        self._drain_gate = IntegralDrainGate()
         # Clamping state tracking for learning feedback
         self._was_clamped = False
         self._clamp_reason = None  # 'tolerance' or 'safety_net'
@@ -462,6 +465,7 @@ class PID:
         self._last_input = None
         self._last_input_time = None
         self._derivative_filtered = 0.0
+        self._drain_gate.reset()
 
     def set_auto_apply_count(self, count):
         """Set the auto-apply count for tracking PID adjustments.
@@ -625,6 +629,10 @@ class PID:
         else:
             self._dt = 0
 
+        # No setpoint compare on the first calc: _last_set_point is still its initial value there.
+        setpoint_raised = self._last_input is not None and set_point > self._last_set_point
+        self._drain_gate.update(self._error, setpoint_raised, self._cold_tolerance, self._input_time)
+
         # Use outdoor temperature directly for external compensation
         # (EMA filtering is handled by the coordinator at house level)
         if ext_temp is not None:
@@ -676,12 +684,13 @@ class PID:
                 # - Positive integral (was heating) + negative error (temp above setpoint)
                 # - Negative integral (was cooling) + positive error (temp below setpoint)
                 is_overhang = (self._integral > 0 and self._error < 0) or (self._integral < 0 and self._error > 0)
-                decay_multiplier = self._integral_decay_multiplier if is_overhang else 1.0
+                fast_drain = is_overhang and (self._integral < 0 or self._out_max <= 0 or self._drain_gate.armed)
+                decay_multiplier = self._integral_decay_multiplier if fast_drain else 1.0
 
                 # Progressive tolerance-based integral decay (safety net for untuned systems)
                 # When should_apply_decay() returns True (untuned + excessive integral + within tolerance),
                 # apply progressive decay that ramps from 1.0 at tolerance edge to full decay_multiplier at setpoint
-                if self.should_apply_decay():
+                if fast_drain and self.should_apply_decay():
                     # Track safety net activation for learning feedback
                     self._was_clamped = True
                     self._clamp_reason = "safety_net"
@@ -711,7 +720,7 @@ class PID:
 
                 # Exponential integral decay during overhang
                 # Provides aggressive decay that naturally slows as integral approaches zero
-                if is_overhang and self._integral_exp_decay_tau:
+                if fast_drain and self._integral_exp_decay_tau:
                     self._integral *= math.exp(-dt_hours / self._integral_exp_decay_tau)
 
             # Integral clamping accounts for external and feedforward terms to ensure total output respects bounds
