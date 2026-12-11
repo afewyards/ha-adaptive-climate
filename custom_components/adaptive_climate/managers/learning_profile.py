@@ -12,6 +12,7 @@ from homeassistant.util import dt as dt_util
 from ..adaptive.auto_apply import get_auto_apply_thresholds
 from ..adaptive.learning_coordinator import cycle_failures
 from ..adaptive.physics import calculate_expected_heating_rate
+from ..adaptive.robust_stats import robust_average
 from ..const import (
     MAX_UNDERSHOOT_KI_MULTIPLIER,
     SUBSEQUENT_LEARNING_CYCLE_MULTIPLIER,
@@ -56,11 +57,13 @@ def build_learning_profile(
         profile["area_m2"] = area_m2
 
     thresholds = get_convergence_thresholds(heating_type)
+    settling = [c.settling_time for c in history if c.settling_time is not None]
     measured: dict[str, float | None] = {
         "heating_rate": learner.get_mean_heating_rate(),
         "overshoot": _mean([c.overshoot for c in recent if c.overshoot is not None]),
         "undershoot": _mean([c.undershoot for c in recent if c.undershoot is not None]),
-        "settling_time": _mean([c.settling_time for c in history if c.settling_time is not None]),
+        # Same outlier-trimmed figure the tuning rules act on: one open window should not move the bar
+        "settling_time": robust_average(settling)[0] if settling else None,
     }
     expected = calculate_expected_heating_rate(heating_type, tau, area_m2, max_power_w, supply_temperature)["baseline"]
     values: dict[str, float | None] = {

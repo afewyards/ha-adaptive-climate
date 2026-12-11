@@ -31,6 +31,8 @@ from homeassistant.core import HomeAssistant, callback, Event
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
+from ..adaptive.robust_stats import robust_average
+
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -634,7 +636,6 @@ class SettlingTimeSensor(AdaptiveThermostatSensor):
         if not hasattr(adaptive_learner, "cycle_history") or not adaptive_learner.cycle_history:
             return 0.0
 
-        # Calculate average settling time from recent cycles
         settling_times = [
             cycle.settling_time for cycle in adaptive_learner.cycle_history if cycle.settling_time is not None
         ]
@@ -642,7 +643,7 @@ class SettlingTimeSensor(AdaptiveThermostatSensor):
         if not settling_times:
             return 0.0
 
-        return sum(settling_times) / len(settling_times)
+        return robust_average(settling_times)[0]
 
 
 class OscillationsSensor(AdaptiveThermostatSensor):

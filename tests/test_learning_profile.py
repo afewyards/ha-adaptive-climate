@@ -398,3 +398,8 @@ def test_setback_limit_absent_when_not_limiting():
     deep = thermostat(_learning_gate=gate(learner), _night_setback_config={"delta": 2.0})
     assert "setback_limit" not in build_learning_diagnosis(deep, learner)
     assert "setback_limit" not in build_learning_diagnosis(thermostat(), learner)
+
+
+def test_settling_time_ignores_an_outlier_cycle():
+    cycles = [c(0.1, s) for s in (8, 10, 11, 12, 9, 10, 230)]
+    assert profile(make_learner(cycles=cycles))["settling_time"] == 10.0
