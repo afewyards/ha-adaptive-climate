@@ -680,6 +680,7 @@ class TestPWMSessionTracking:
 
         # Add settling samples (10 samples = 5 minutes)
         settling_temps = [21.0, 21.0, 21.0, 21.0, 21.0, 21.0, 21.0, 21.0, 21.0, 21.0]
+        current_time = stop_time
         for temp in settling_temps:
             await cycle_tracker.update_temperature(current_time, temp)
             current_time += timedelta(seconds=30)

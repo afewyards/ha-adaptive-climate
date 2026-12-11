@@ -134,6 +134,7 @@ class CycleTrackerManager:
         self._temperature_history: deque[tuple[datetime, float]] = deque(maxlen=5000)
         self._cycle_start_temp: float | None = None
         self._settling_timeout_handle = None
+        self._settling_started_at: datetime | None = None
         self._last_interruption_reason: str | None = None  # Persists across cycle resets
         self._restoration_complete: bool = False  # Gate temperature updates until restoration done
         self._finalizing: bool = False  # Guard against concurrent finalization calls
@@ -444,6 +445,7 @@ class CycleTrackerManager:
 
         # Transition to SETTLING state
         self._state = CycleState.SETTLING
+        self._settling_started_at = event.timestamp
 
         # Schedule settling timeout
         self._schedule_settling_timeout()
@@ -763,7 +765,7 @@ class CycleTrackerManager:
         """Check if temperature has settled after heating stopped.
 
         Settling is considered complete when:
-        1. At least 10 samples (5 minutes at 30-second intervals) are collected
+        1. At least 10 samples (5 minutes at 30-second intervals) are collected since heating stopped
         2. MAD of last 10 samples < SETTLING_MAD_THRESHOLD (stable temperature)
         3. Current temperature is within 0.5°C of target
 
@@ -775,12 +777,16 @@ class CycleTrackerManager:
         """
         from ..const import SETTLING_MAD_THRESHOLD
 
+        # Samples from while the heater was still on say nothing about settling: a room held
+        # steady by the heater would otherwise count as settled on the first sample after it stops.
+        started = self._settling_started_at
+        settling_temps = [temp for ts, temp in self._temperature_history if started is None or ts >= started]
+
         # Need minimum 10 samples for settling detection
-        if len(self._temperature_history) < 10:
+        if len(settling_temps) < 10:
             return False
 
-        # Get last 10 temperature samples (convert deque to list for slicing)
-        last_temps = [temp for _, temp in list(self._temperature_history)[-10:]]
+        last_temps = settling_temps[-10:]
 
         # Calculate MAD (robust alternative to variance)
         mad = self._calculate_mad(last_temps)

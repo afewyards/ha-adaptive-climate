@@ -1063,6 +1063,24 @@ class TestCycleTrackerMADSettling:
         # Should detect settling
         assert cycle_tracker._is_settling_complete()
 
+    def test_settling_ignores_samples_from_while_heating(self, cycle_tracker, dispatcher):
+        """A room held steady by the heater is not settled the moment the heater stops."""
+        dispatcher.emit(
+            CycleStartedEvent(
+                hvac_mode="heat", timestamp=datetime(2025, 1, 14, 10, 0, 0), target_temp=20.0, current_temp=19.7
+            )
+        )
+        for i in range(15):
+            cycle_tracker._temperature_history.append((datetime(2025, 1, 14, 10, i, 0), 19.9))
+        dispatcher.emit(SettlingStartedEvent(hvac_mode="heat", timestamp=datetime(2025, 1, 14, 10, 15, 0)))
+
+        for i in range(9):
+            cycle_tracker._temperature_history.append((datetime(2025, 1, 14, 10, 15 + i, 0), 19.9))
+            assert not cycle_tracker._is_settling_complete()
+
+        cycle_tracker._temperature_history.append((datetime(2025, 1, 14, 10, 24, 0), 19.9))
+        assert cycle_tracker._is_settling_complete()
+
     def test_settling_mad_vs_variance(self, cycle_tracker, dispatcher):
         """Test MAD is more robust than variance to outliers."""
         # Start heating, then stop
