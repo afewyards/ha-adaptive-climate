@@ -1,6 +1,32 @@
 # CHANGELOG
 
 
+## v0.71.5 (2026-12-11)
+
+### Bug Fixes
+
+- **learning**: Leave outlier cycles out of the shown settling time
+  ([`2338729`](https://github.com/afewyards/ha-adaptive-climate/commit/2338729e41aa227b85382daefbbf7bf65df020e6))
+
+The card and the settling sensor used a plain mean, so one cycle with an open window or other
+  outside influence could dominate the figure. They now use the same outlier-trimmed average the
+  tuning rules already act on.
+
+- **learning**: Stop warning each time outlier trimming is capped
+  ([`895522c`](https://github.com/afewyards/ha-adaptive-climate/commit/895522cf8964bce73d83632dfdd26600509d78b8))
+
+The settling figure on the card is rebuilt on every state update, so the cap on how many cycles may
+  be trimmed logged a warning about once a second.
+
+- **learning**: Wait for the room to settle after heating stops
+  ([`2dff398`](https://github.com/afewyards/ha-adaptive-climate/commit/2dff39804beec17804e1a151c0977aab2106bdbe))
+
+The settling check counted samples taken while the heater was still on, so a room held steady by the
+  heater was called settled on the first sample after it stopped. Cycles closed about a minute after
+  heater-off and anything the room did afterwards was never recorded. We now only count samples
+  taken after heating stopped.
+
+
 ## v0.71.4 (2026-12-07)
 
 ### Bug Fixes
