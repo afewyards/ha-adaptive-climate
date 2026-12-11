@@ -155,7 +155,7 @@ def robust_average(
     # Safety check: ensure we don't remove too many values
     max_outliers = int(len(values) * max_outlier_fraction)
     if len(outlier_indices) > max_outliers:
-        _LOGGER.warning(
+        _LOGGER.debug(
             "Too many outliers detected (%d > %d), using highest Z-score subset", len(outlier_indices), max_outliers
         )
         # Sort outliers by Z-score and only keep the most extreme ones
