@@ -36,7 +36,11 @@ adaptive_climate:
 - At most one ordinary pulse per zone per period. The slot replaces the zone's own off-timer; `min_closed_time` still applies.
 - A slot is taken on a control tick or sensor update, so it can start up to one control interval late.
 
-**Skipping the slot:**\n- Raising the setpoint above the room temperature. This covers every `climate.set_temperature` call, from automations and thermal-group followers too.\n- A zone going from OFF to HEAT or COOL. Mode sync and auto mode switching leave OFF zones alone, so zones only start together this way when an automation, scene or user switches several on at once.\n\nPreset changes, night setback recovery and preheat wait for their slot, as do setpoint changes in cooling (at most one period).
+**Skipping the slot:**
+- The slot is skipped when the setpoint is raised above the room temperature (in either mode). This covers every `climate.set_temperature` call, from automations and thermal-group followers too.
+- A zone going from OFF to HEAT or COOL. Mode sync and auto mode switching leave OFF zones alone, so zones only start together this way when an automation, scene or user switches several on at once.
+
+Preset changes, night setback recovery and preheat wait for their slot. A setpoint lowered in cooling waits for the zone's slot, at most one period.
 
 **Max flow** (`sequential` only, unset by default): the planner keeps the flow open at once under this figure where the pulses fit, placing the heaviest zones first. Handover overlaps do not count. It applies to the level it is written on; a manifold set does not take the house value. Config is rejected when the level is not `sequential` or the value is below a single zone's flow. A house-set zone without a manifold `flow` makes the limit unusable: it is ignored with one warning.
 
