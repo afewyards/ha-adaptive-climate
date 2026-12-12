@@ -277,6 +277,10 @@ class HeaterController:
         return self._bookkeeper.cooler_cycle_count
 
     @property
+    def pwm_controller(self) -> PWMController | None:
+        return self._pwm_controller
+
+    @property
     def cycle_active(self) -> bool:
         """Whether a cycle is currently active."""
         return self._bookkeeper.cycle_active
@@ -717,6 +721,8 @@ class HeaterController:
                     set_is_heating=set_is_heating,
                     set_last_heat_cycle_time=set_last_heat_cycle_time,
                 )
+                if self._pwm_controller:
+                    self._pwm_controller.report_output(hvac_mode, self._pwm, started=not device_is_active)
             elif abs(control_output) > 0:
                 await self.async_pwm_switch(
                     control_output=control_output,
@@ -741,6 +747,8 @@ class HeaterController:
                     set_is_heating=set_is_heating,
                     set_last_heat_cycle_time=set_last_heat_cycle_time,
                 )
+                if self._pwm_controller:
+                    self._pwm_controller.report_output(hvac_mode, 0)
         else:
             await self.async_set_valve_value(abs(control_output), hvac_mode)
 

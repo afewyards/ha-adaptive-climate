@@ -804,6 +804,10 @@ class AdaptiveThermostat(
         else:
             control_interval = timedelta(seconds=const.DEFAULT_CONTROL_INTERVAL)
         self.async_on_remove(async_track_time_interval(self.hass, self._async_control_heating, control_interval))
+        pwm_controller = self._heater_controller.pwm_controller if self._heater_controller else None
+        if pwm_controller and coordinator and (zone_timing := coordinator.zone_timing_manager):
+            handover = self._valve_actuation_time + control_interval.total_seconds()
+            pwm_controller.set_zone_timing(zone_timing.join(self.entity_id, self._pwm, handover, self._area_m2 or 0))
 
         # Startup callback to initialize sensor values
         @callback
@@ -1209,6 +1213,10 @@ class AdaptiveThermostat(
             if self._pid_controller:
                 self._pid_controller.out_max = self._max_out
                 self._pid_controller.out_min = self._min_out
+
+            pwm_controller = self._heater_controller.pwm_controller if self._heater_controller else None
+            if pwm_controller and old_mode == HVACMode.OFF and hvac_mode in (HVACMode.HEAT, HVACMode.COOL):
+                pwm_controller.skip_slot_once()
 
         # --- Lock released: _hvac_mode is now committed ---
         # I/O runs below. ModeChangedEvent is in the finally block to survive exceptions (M15).
