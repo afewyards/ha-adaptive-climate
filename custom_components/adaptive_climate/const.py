@@ -41,6 +41,12 @@ class HeatingType(StrEnum):
     FORCED_AIR = "forced_air"
 
 
+class ZoneTiming(StrEnum):
+    INDEPENDENT = "independent"
+    SEQUENTIAL = "sequential"
+    SIMULTANEOUS = "simultaneous"
+
+
 class ThermostatCondition(StrEnum):
     """Thermostat condition types for status tracking."""
 
@@ -1091,6 +1097,10 @@ MANIFOLD_COOLDOWN_MINUTES = 5
 
 CONF_MANIFOLD_ZONE_ENTITY = "entity"
 CONF_MANIFOLD_ZONE_FLOW = "flow"
+
+# Zone timing
+CONF_ZONE_TIMING = "zone_timing"
+CONF_MAX_FLOW = "max_flow"
 
 # Pump flow control
 CONF_PUMP_FLOW_CONTROL = "pump_flow_control"
