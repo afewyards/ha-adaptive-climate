@@ -2,6 +2,8 @@
 
 import logging
 
+import pytest
+
 from custom_components.adaptive_climate.const import ZoneTiming
 from custom_components.adaptive_climate.managers.zone_timing import ZoneTimingManager, ZoneTimingSet
 
@@ -82,9 +84,45 @@ def test_simultaneous_late_demand_starts_right_away():
     s.add_member("a", 120, 0)
     s.add_member("b", 120, 0)
     s.report("a", "heat", 900, 0)
+    assert s.may_start("a", 0, due_at=0)
     s.mark_started("a", 0)
     s.report("b", "heat", 900, 400)
     assert s.may_start("b", 400, due_at=400)
+
+
+def test_asking_without_demand_does_not_take_a_slot_outside_the_chain():
+    s = seq()
+    assert s.may_start("a", 0, due_at=0)
+    s.report("a", "heat", 900, 0)
+    assert s.may_start("a", 0, due_at=0)
+    s.report("b", "heat", 900, 0)
+    assert not s.may_start("b", 20, due_at=0)
+
+
+def test_late_joiner_on_a_wrapped_chain_starts_now_and_keeps_the_chain_end():
+    s = seq()
+    s.add_member("d", 120, 0)
+    for zid, on_time in (("a", 2000), ("b", 2000), ("c", 900), ("d", 900)):
+        s.report(zid, "heat", on_time, 0)
+    assert s.may_start("a", 0, due_at=0)
+    assert not s.may_start("b", 0, due_at=0)  # chain now ends past the period
+    assert s.may_start("c", 100, due_at=100)
+    assert s.may_start("d", 200, due_at=200)  # a shortened chain would hold d back
+
+
+def test_clock_advances_by_whole_periods_after_a_stall():
+    s = seq()
+    s.report("a", "heat", 900, 0)
+    for zid in "ab":
+        s.report(zid, "heat", 900, 2700 * 5 + 10)
+    assert s.may_start("a", 2700 * 6, due_at=2700 * 6)
+    assert not s.may_start("b", 2700 * 6 + 779, due_at=2700 * 6)
+    assert s.may_start("b", 2700 * 6 + 780, due_at=2700 * 6)  # measured from 2700 * 6, not 10 s later
+
+
+def test_independent_strategy_is_rejected():
+    with pytest.raises(ValueError):
+        ZoneTimingSet("x", ZoneTiming.INDEPENDENT, 2700, {})
 
 
 def test_set_with_one_member_follows_the_zone_own_timer():

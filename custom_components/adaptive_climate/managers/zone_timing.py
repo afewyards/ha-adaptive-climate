@@ -35,6 +35,8 @@ class ZoneTimingSet:
         flows: dict[str, float],
         max_flow: float | None = None,
     ) -> None:
+        if strategy == ZoneTiming.INDEPENDENT:
+            raise ValueError("Independent zones are not timed in a set")
         if period <= 0:
             raise ValueError(f"Zone timing period must be positive, got {period}")
         self.name = name
@@ -71,16 +73,19 @@ class ZoneTimingSet:
         report = self._reports.get(zone_id)
         mode = report.mode if report else "heat"
         offsets = self._offsets.setdefault(mode, {})
-        if zone_id not in offsets:
-            if self.strategy == ZoneTiming.SIMULTANEOUS:
-                return True
-            chain_end = self._chain_end.get(mode, 0.0)
-            offset = position
-            if chain_end <= self.period:
-                offset = max(position, chain_end - self._members[zone_id].handover)
+        if zone_id in offsets:
+            return position >= offsets[zone_id]
+        if self.strategy == ZoneTiming.SIMULTANEOUS:
+            return True
+        chain_end = self._chain_end.get(mode, 0.0)
+        offset = position
+        if chain_end <= self.period:
+            offset = max(position, chain_end - self._members[zone_id].handover)
+        # without demand there is no pulse to chain behind: claim the slot only once there is
+        if report and report.on_time > 0:
             offsets[zone_id] = offset
-            self._chain_end[mode] = max(chain_end, offset + (report.on_time if report else 0.0))
-        return position >= offsets[zone_id]
+            self._chain_end[mode] = max(chain_end, offset + report.on_time)
+        return position >= offset
 
     def mark_started(self, zone_id: str, now: float) -> None:
         self._roll_over(now)
