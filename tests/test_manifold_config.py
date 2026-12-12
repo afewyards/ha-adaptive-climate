@@ -11,6 +11,8 @@ from custom_components.adaptive_climate.manifold_config import (
     PUMP_FLOW_CONTROL_SCHEMA,
     removed_key,
     validate_manifolds_and_pump_flow,
+    validate_zone_timing,
+    zone_timing_from_config,
 )
 
 
@@ -127,8 +129,72 @@ def test_domain_schema_uses_the_shared_manifold_validators():
     source = (PACKAGE / "__init__.py").read_text()
     assert "from .manifold_config import" in source
     assert "validate_manifolds_and_pump_flow" in source
+    assert "validate_zone_timing" in source
 
 
 def test_entity_schema_rejects_loops_with_migration_message():
     source = (PACKAGE / "climate_setup.py").read_text()
     assert "vol.Optional(REMOVED_LOOPS_KEY): removed_key(LOOPS_REMOVED_MESSAGE)" in source
+
+
+def M(name, zones, **extra):
+    return {
+        "name": name,
+        "pipe_volume": 1.0,
+        "zones": [{"entity": entity, "flow": flow} for entity, flow in zones.items()],
+        **extra,
+    }
+
+
+def test_manifold_schema_accepts_zone_timing_and_max_flow():
+    result = MANIFOLD_SCHEMA(manifold(zone_timing="sequential", max_flow="8"))
+    assert result["zone_timing"] == "sequential"
+    assert result["max_flow"] == 8.0
+
+
+def test_manifold_schema_rejects_unknown_zone_timing():
+    with pytest.raises(vol.Invalid):
+        MANIFOLD_SCHEMA(manifold(zone_timing="alternating"))
+
+
+def test_max_flow_needs_sequential():
+    with pytest.raises(vol.Invalid, match="sequential"):
+        validate_zone_timing({"zone_timing": "simultaneous", "max_flow": 8.0})
+
+
+def test_manifold_max_flow_below_largest_zone_is_rejected():
+    cfg = {"manifolds": [M("up", {"climate.bed": 6.0}, zone_timing="sequential", max_flow=5.0)]}
+    with pytest.raises(vol.Invalid, match=r"climate\.bed"):
+        validate_zone_timing(cfg)
+
+
+def test_house_max_flow_ignores_manifolds_with_their_own_zone_timing():
+    cfg = {
+        "zone_timing": "sequential",
+        "max_flow": 5.0,
+        "manifolds": [
+            M("up", {"climate.bed": 6.0}, zone_timing="independent"),
+            M("mid", {"climate.liv": 5.0}),
+        ],
+    }
+    assert validate_zone_timing(cfg) is cfg
+
+
+def test_no_zone_timing_builds_nothing():
+    assert zone_timing_from_config({"manifolds": [M("up", {"climate.bed": 6.0})]}, 2700) is None
+
+
+def test_manifold_set_house_set_and_opt_out():
+    cfg = {
+        "zone_timing": "sequential",
+        "manifolds": [
+            M("up", {"climate.bed": 6.0}, zone_timing="simultaneous"),
+            M("down", {"climate.gf": 6.0}, zone_timing="independent"),
+            M("mid", {"climate.liv": 5.0}),
+        ],
+    }
+    m = zone_timing_from_config(cfg, 2700)
+    up, house = m.join("climate.bed", 2700, 120, 0), m.join("climate.liv", 2700, 120, 0)
+    assert up is not house and up is not None and house is not None
+    assert m.join("climate.gf", 2700, 120, 0) is None
+    assert m.join("climate.unlisted", 2700, 120, 0) is house

@@ -15,13 +15,17 @@ from .const import (
     CONF_MANIFOLD_ZONE_ENTITY,
     CONF_MANIFOLD_ZONE_FLOW,
     CONF_MANIFOLDS,
+    CONF_MAX_FLOW,
     CONF_PIPE_VOLUME,
     CONF_PUMP_FLOW_CONTROL,
     CONF_PUMP_FLOW_MIN_FLOW,
     CONF_PUMP_FLOW_MIN_WRITE_INTERVAL,
     CONF_PUMP_FLOW_TARGET_ENTITY,
+    CONF_ZONE_TIMING,
     DEFAULT_PUMP_FLOW_MIN_WRITE_INTERVAL,
+    ZoneTiming,
 )
+from .managers.zone_timing import ZoneTimingManager, ZoneTimingSet
 
 REMOVED_LOOPS_KEY = "loops"
 REMOVED_FLOW_PER_LOOP_KEY = "flow_per_loop"
@@ -74,6 +78,12 @@ def _ensure_list(value: Any) -> list[Any]:
 
 _POSITIVE_FLOAT = vol.All(vol.Coerce(float), vol.Range(min=0, min_included=False))
 
+# Shared by the manifold schema and the domain (house level) schema
+ZONE_TIMING_SCHEMA_KEYS = {
+    vol.Optional(CONF_ZONE_TIMING): vol.In([e.value for e in ZoneTiming]),
+    vol.Optional(CONF_MAX_FLOW): _POSITIVE_FLOAT,
+}
+
 _MANIFOLD_ZONE_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_MANIFOLD_ZONE_ENTITY): _climate_entity_id,
@@ -94,6 +104,7 @@ MANIFOLD_SCHEMA = vol.Schema(
         vol.Required("zones"): vol.All(_ensure_list, [_manifold_zone], vol.Length(min=1)),
         vol.Required(CONF_PIPE_VOLUME): vol.All(vol.Coerce(float), vol.Range(min=0.1)),
         vol.Optional(REMOVED_FLOW_PER_LOOP_KEY): removed_key(FLOW_PER_LOOP_REMOVED_MESSAGE),
+        **ZONE_TIMING_SCHEMA_KEYS,
     }
 )
 
@@ -123,3 +134,50 @@ def validate_manifolds_and_pump_flow(config: dict[str, Any]) -> dict[str, Any]:
     if config.get(CONF_PUMP_FLOW_CONTROL) and not owner:
         raise vol.Invalid("pump_flow_control requires manifolds with per-zone flow")
     return config
+
+
+def _check_max_flow(level: dict[str, Any], manifolds: list[dict[str, Any]], label: str) -> None:
+    max_flow = level.get(CONF_MAX_FLOW)
+    if max_flow is None:
+        return
+    if level.get(CONF_ZONE_TIMING) != ZoneTiming.SEQUENTIAL:
+        raise vol.Invalid(f"max_flow on {label} requires zone_timing: {ZoneTiming.SEQUENTIAL}")
+    for manifold in manifolds:
+        for zone in manifold["zones"]:
+            if zone[CONF_MANIFOLD_ZONE_FLOW] > max_flow:
+                raise vol.Invalid(
+                    f"max_flow {max_flow} on {label} is below the flow of "
+                    f"{zone[CONF_MANIFOLD_ZONE_ENTITY]} ({zone[CONF_MANIFOLD_ZONE_FLOW]})"
+                )
+
+
+def validate_zone_timing(config: dict[str, Any]) -> dict[str, Any]:
+    """Reject max_flow without sequential timing, or below a single zone's flow."""
+    manifolds = config.get(CONF_MANIFOLDS) or []
+    for manifold in manifolds:
+        _check_max_flow(manifold, [manifold], f"manifold '{manifold['name']}'")
+    _check_max_flow(config, [m for m in manifolds if CONF_ZONE_TIMING not in m], "the house level")
+    return config
+
+
+def zone_timing_from_config(config: dict[str, Any], period: float) -> ZoneTimingManager | None:
+    """Build the timing sets from validated domain config, or None when no level asks for timing."""
+    manifolds = config.get(CONF_MANIFOLDS) or []
+    if all(
+        level.get(CONF_ZONE_TIMING, ZoneTiming.INDEPENDENT) == ZoneTiming.INDEPENDENT for level in [config, *manifolds]
+    ):
+        return None
+    flows = {z[CONF_MANIFOLD_ZONE_ENTITY]: z[CONF_MANIFOLD_ZONE_FLOW] for m in manifolds for z in m["zones"]}
+
+    def _build(level: dict[str, Any], name: str) -> ZoneTimingSet | None:
+        strategy = ZoneTiming(level.get(CONF_ZONE_TIMING, ZoneTiming.INDEPENDENT))
+        if strategy == ZoneTiming.INDEPENDENT:
+            return None
+        return ZoneTimingSet(name, strategy, period, flows, level.get(CONF_MAX_FLOW))
+
+    by_zone: dict[str, ZoneTimingSet | None] = {}
+    for manifold in manifolds:
+        if CONF_ZONE_TIMING in manifold:
+            timing_set = _build(manifold, manifold["name"])
+            by_zone.update({z[CONF_MANIFOLD_ZONE_ENTITY]: timing_set for z in manifold["zones"]})
+    return ZoneTimingManager(_build(config, "house"), by_zone)

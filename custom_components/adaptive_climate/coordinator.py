@@ -51,6 +51,7 @@ if TYPE_CHECKING:
     from datetime import datetime
     from .adaptive.manifold_registry import ManifoldRegistry
     from .central_controller import CentralController
+    from .managers.zone_timing import ZoneTimingManager
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -72,6 +73,7 @@ class AdaptiveThermostatCoordinator(DataUpdateCoordinator):
         self._sun_position_calculator = SunPositionCalculator.from_hass(hass)
         self._thermal_group_manager: Any = None  # ThermalGroupManager or None
         self._manifold_registry: ManifoldRegistry | None = None
+        self._zone_timing_manager: ZoneTimingManager | None = None
         self._update_pending: bool = False
         self._rerun_pending: bool = False  # C04: re-run guard for demand changes during in-flight update
         self._config = config or {}
@@ -164,6 +166,15 @@ class AdaptiveThermostatCoordinator(DataUpdateCoordinator):
             ThermalGroupManager instance or None
         """
         return self._thermal_group_manager
+
+    def set_zone_timing_manager(self, manager: ZoneTimingManager) -> None:
+        """Set the manager that coordinates PWM pulses between zones."""
+        self._zone_timing_manager = manager
+
+    @property
+    def zone_timing_manager(self) -> ZoneTimingManager | None:
+        """Get the zone timing manager, None when zone timing is off."""
+        return self._zone_timing_manager
 
     def has_manifold_registry(self) -> bool:
         """Check if a manifold registry has been set.

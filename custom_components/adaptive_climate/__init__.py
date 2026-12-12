@@ -29,7 +29,14 @@ except ImportError:
     ConfigType = Any
     cv = None
 
-from .manifold_config import MANIFOLD_SCHEMA, PUMP_FLOW_CONTROL_SCHEMA, validate_manifolds_and_pump_flow
+from .manifold_config import (
+    MANIFOLD_SCHEMA,
+    PUMP_FLOW_CONTROL_SCHEMA,
+    ZONE_TIMING_SCHEMA_KEYS,
+    validate_manifolds_and_pump_flow,
+    validate_zone_timing,
+    zone_timing_from_config,
+)
 
 from .const import (
     DOMAIN,
@@ -525,10 +532,13 @@ if HAS_HOMEASSISTANT:
                         vol.Optional(CONF_WATER_TEMP_CONTROL): WATER_TEMP_CONTROL_SCHEMA,
                         # System pump flow setpoint from open zones' manifold flows
                         vol.Optional(CONF_PUMP_FLOW_CONTROL): PUMP_FLOW_CONTROL_SCHEMA,
+                        # Coordinated PWM pulses for zones that share equipment
+                        **ZONE_TIMING_SCHEMA_KEYS,
                     }
                 ),
                 validate_water_temp_control,
                 validate_manifolds_and_pump_flow,
+                validate_zone_timing,
             )
         },
         extra=vol.ALLOW_EXTRA,  # Allow other domains in config
@@ -896,6 +906,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             _LOGGER.error("Failed to initialize manifold registry: %s", e)
             # Don't fail setup, just disable manifold registry
             hass.data[DOMAIN]["manifold_registry"] = None
+
+    pwm = domain_config.get(CONF_PWM)
+    # 900 s is DEFAULT_PWM; a zero domain pwm (valve mode) has no period either
+    zone_timing_manager = zone_timing_from_config(domain_config, pwm.total_seconds() if pwm else 900.0)
+    if zone_timing_manager is not None:
+        coordinator.set_zone_timing_manager(zone_timing_manager)
+        _LOGGER.info("Zone timing enabled")
 
     # Learning configuration
     learning_window_days = domain_config.get(CONF_LEARNING_WINDOW_DAYS, DEFAULT_LEARNING_WINDOW_DAYS)
