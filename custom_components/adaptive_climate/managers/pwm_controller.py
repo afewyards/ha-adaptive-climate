@@ -87,7 +87,8 @@ class PWMController:
         """Tell the zone's timing set the commanded on-time (0: no demand), and whether the pulse just started."""
         if self._zone_set is None:
             return
-        self._zone_set.report(self._thermostat.entity_id, str(hvac_mode), on_time, time.monotonic())
+        mode = "cool" if hvac_mode == HVACMode.COOL else "heat"  # HEAT_COOL drives the heater
+        self._zone_set.report(self._thermostat.entity_id, mode, on_time, time.monotonic())
         if started:
             self._mark_started()
 
@@ -96,19 +97,26 @@ class PWMController:
         if self._zone_set is not None:
             self._zone_set.mark_started(self._thermostat.entity_id, time.monotonic())
 
-    def _may_start(self, due_at: float, own_timer_done: bool) -> bool:
-        """With a set, the set decides when a pulse due at ``due_at`` starts; without one, the zone's own timer."""
-        if self._zone_set is None:
+    def _may_start(
+        self, on_time: float, due_at: float, own_timer_done: bool, get_cycle_start_time: Callable[[], float]
+    ) -> bool:
+        """The set decides when a pulse of ``on_time`` due at ``due_at`` starts; without a set or an on-time,
+        the zone's own timer does."""
+        if self._zone_set is None or on_time <= 0:
             return own_timer_done
-        return self._skip_slot or self._zone_set.may_start(self._thermostat.entity_id, time.monotonic(), due_at=due_at)
+        now = time.monotonic()
+        # same check as HeaterController.async_turn_on: a start it refuses would use up the slot
+        if now - get_cycle_start_time() < self._min_closed_time:
+            return False
+        return self._skip_slot or self._zone_set.may_start(self._thermostat.entity_id, now, due_at=due_at)
 
-    def _accumulator_may_fire(self, hvac_mode: HVACMode) -> bool:
+    def _accumulator_may_fire(self, hvac_mode: HVACMode, get_cycle_start_time: Callable[[], float]) -> bool:
         if self._zone_set is None:
             return True
         if self._threshold_reached_at is None:
             self._threshold_reached_at = time.monotonic()
         self.report_output(hvac_mode, self._min_open_time)
-        return self._may_start(self._threshold_reached_at, own_timer_done=True)
+        return self._may_start(self._min_open_time, self._threshold_reached_at, True, get_cycle_start_time)
 
     def update_open_closed_times(
         self,
@@ -304,6 +312,7 @@ class PWMController:
         if no_demand:
             self._duty_accumulator_seconds = 0.0
             self._last_accumulator_calc_time = None
+            self._skip_slot = False
             self.report_output(hvac_mode, 0.0)
             await heater_controller.async_turn_off(
                 hvac_mode=hvac_mode,
@@ -352,7 +361,8 @@ class PWMController:
                 return
 
             # Check if accumulator has already reached threshold to fire minimum pulse
-            if self._duty_accumulator_seconds >= self._min_open_time and self._accumulator_may_fire(hvac_mode):
+            at_threshold = self._duty_accumulator_seconds >= self._min_open_time
+            if at_threshold:
                 # Safety check: don't fire if heating would be counterproductive
                 # (This can happen after restart when PID integral keeps output positive
                 # even though temperature is already above setpoint)
@@ -398,6 +408,7 @@ class PWMController:
                         set_force_off(False)
                         return
 
+            if at_threshold and self._accumulator_may_fire(hvac_mode, get_cycle_start_time):
                 _LOGGER.info(
                     "%s: Accumulator threshold reached (%.0fs >= %.0fs). Firing minimum pulse.",
                     thermostat_entity_id,
@@ -479,7 +490,7 @@ class PWMController:
         # Calculate when to send the close command (earlier by half valve actuation time)
         close_command_offset = self.get_close_command_offset()
         time_to_close = time_on - close_command_offset
-        self.report_output(hvac_mode, time_to_close)
+        self.report_output(hvac_mode, max(time_to_close, 0.0))
 
         if is_device_active:
             if time_to_close <= time_passed or force_off:
@@ -505,7 +516,8 @@ class PWMController:
                     set_last_heat_cycle_time=set_last_heat_cycle_time,
                 )
         else:
-            if force_on or self._may_start(time_changed + time_off, own_timer_done=time_off <= time_passed):
+            due_at = time_changed + time_off
+            if force_on or self._may_start(time_to_close, due_at, time_off <= time_passed, get_cycle_start_time):
                 _LOGGER.info("%s: OFF time passed. Request turning ON %s", thermostat_entity_id, ", ".join(entities))
                 await heater_controller.async_turn_on(
                     hvac_mode=hvac_mode,
@@ -516,12 +528,20 @@ class PWMController:
                 set_time_changed(time.monotonic())
                 self._mark_started()
             else:
-                _LOGGER.info(
-                    "%s: Time until %s turns ON: %s sec",
-                    thermostat_entity_id,
-                    ", ".join(entities),
-                    int(time_off - time_passed),
-                )
+                if self._zone_set is not None and time_to_close > 0:
+                    _LOGGER.info(
+                        "%s: Waiting for its slot in %s to turn ON %s",
+                        thermostat_entity_id,
+                        self._zone_set.name,
+                        ", ".join(entities),
+                    )
+                else:
+                    _LOGGER.info(
+                        "%s: Time until %s turns ON: %s sec",
+                        thermostat_entity_id,
+                        ", ".join(entities),
+                        int(time_off - time_passed),
+                    )
                 await heater_controller.async_turn_off(
                     hvac_mode=hvac_mode,
                     get_cycle_start_time=get_cycle_start_time,
