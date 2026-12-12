@@ -22,7 +22,7 @@ adaptive_climate:
 
 **Sets:** a manifold with its own `zone_timing` forms a set of its zones; `independent` there opts the manifold out. A manifold without one follows the house. All other zones form the house set when the house level is not `independent`. A set with fewer than two members is not coordinated.
 
-**Members:** a zone takes part while it uses PWM (`pwm > 0`) on the domain `pwm` period (15 minutes if unset) and is in HEAT, COOL or HEAT_COOL. A zone on a modulating valve or with its own `pwm` period runs independently. Zones in HEAT and COOL are planned separately; HEAT_COOL zones are planned with the heating zones.
+**Members:** a zone takes part while it uses PWM (`pwm > 0`) on the domain `pwm` period (15 minutes if unset) and is in HEAT, COOL or HEAT_COOL. A zone on a modulating valve or with a `pwm` period other than the domain's runs independently. Zones in HEAT and COOL are planned separately; HEAT_COOL zones are planned with the heating zones.
 
 **Weight:** one unit per set, never mixed: manifold `flow` when every member has one, else `area_m2` when every member has one, else 1.
 
@@ -37,10 +37,10 @@ adaptive_climate:
 - A slot is taken on a control tick or sensor update, so it can start up to one control interval late.
 
 **Skipping the slot:**
-- The slot is skipped when the setpoint is raised above the room temperature (in either mode). This covers every `climate.set_temperature` call, from automations and thermal-group followers too.
-- A zone going from OFF to HEAT or COOL. Mode sync and auto mode switching leave OFF zones alone, so zones only start together this way when an automation, scene or user switches several on at once.
+- A setpoint change towards demand: raised above the room temperature in heating, lowered below it in cooling. This covers every `climate.set_temperature` call, from automations and thermal-group followers too.
+- A zone going from OFF to HEAT, COOL or HEAT_COOL. Mode sync and auto mode switching leave OFF zones alone, so zones only start together this way when an automation, scene or user switches several on at once.
 
-Preset changes, night setback recovery and preheat wait for their slot. A setpoint lowered in cooling waits for the zone's slot, at most one period.
+Preset changes, night setback recovery and preheat wait for their slot.
 
 **Max flow** (`sequential` only, unset by default): the planner keeps the flow open at once under this figure where the pulses fit, placing the heaviest zones first. Handover overlaps do not count. It applies to the level it is written on; a manifold set does not take the house value. Config is rejected when the level is not `sequential` or the value is below a single zone's flow. A house-set zone without a manifold `flow` makes the limit unusable: it is ignored with one warning.
 

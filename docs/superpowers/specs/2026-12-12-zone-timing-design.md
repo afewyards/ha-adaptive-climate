@@ -109,8 +109,8 @@ adaptive_climate:
   `independent` (that opts the manifold out). All other zones form the house set when the house
   level is not `independent`.
 - **Members.** A zone takes part while it uses PWM (`pwm > 0`) on the domain default period and is
-  in HEAT or COOL. A zone on a modulating valve or with its own `pwm` period runs independently;
-  the reason is logged once.
+  in HEAT or COOL. A zone on a modulating valve or with a `pwm` period other than the domain's
+  runs independently; for the latter the reason is logged once.
 - **Modes.** Zones in HEAT and zones in COOL are planned separately. Mode sync makes a mixed set
   rare; when it happens the two modes do not chain with each other.
 - **Weight.** One unit per set, never mixed: manifold `flow` when every member has one, else
@@ -165,10 +165,10 @@ adaptive_climate:
 - **Wait cap.** Counted from the moment the zone's own off-timer was due, not from an earlier
   refusal. One PWM period after that the zone starts regardless of its slot, and that start counts
   as its start for the period. The cap never gives a zone a second ordinary start in one period.
-- **Bypass.** A manual setpoint change towards demand (`force_on`) and OFF→HEAT/COOL skip the gate
-  and count as that period's start. OFF→HEAT does not set `force_on` today, so it needs its own
-  bypass. Preset changes, night setback recovery and preheat wait for their slot, at most one
-  period.
+- **Bypass.** A manual setpoint change towards demand (`force_on` in heating, `force_off` in
+  cooling) and OFF→HEAT/COOL skip the gate and count as that period's start. OFF→HEAT does not
+  set `force_on` today, so it needs its own bypass. Preset changes, night setback recovery and
+  preheat wait for their slot, at most one period past their own off-timer.
 - **Period ownership.** A pulse belongs to the period it started in; one still running at rollover
   does not use up the new period's start. 100 % output never reaches the gate and is reported to
   the set as a full-period on-time.
