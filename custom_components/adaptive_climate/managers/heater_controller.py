@@ -715,14 +715,14 @@ class HeaterController:
                         ", ".join(entities),
                     )
                     set_time_changed(time.monotonic())
+                if self._pwm_controller:
+                    self._pwm_controller.report_output(hvac_mode, self._pwm, started=not device_is_active)
                 await self.async_turn_on(
                     hvac_mode=hvac_mode,
                     get_cycle_start_time=get_cycle_start_time,
                     set_is_heating=set_is_heating,
                     set_last_heat_cycle_time=set_last_heat_cycle_time,
                 )
-                if self._pwm_controller:
-                    self._pwm_controller.report_output(hvac_mode, self._pwm, started=not device_is_active)
             elif abs(control_output) > 0:
                 await self.async_pwm_switch(
                     control_output=control_output,

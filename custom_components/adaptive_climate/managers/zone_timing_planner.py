@@ -111,5 +111,5 @@ def _waves(by_weight: list[PlanZone], period: float) -> list[tuple[PlanZone, flo
         longest_b = max(zone.on_time for zone in wave_b)
         handover = max(zone.handover for zone in wave_b)
         if longest_a + longest_b - handover >= period:
-            offset_b = longest_a - handover
+            offset_b = max(0.0, longest_a - handover)
     return [(zone, 0.0) for zone in wave_a] + [(zone, offset_b) for zone in wave_b]

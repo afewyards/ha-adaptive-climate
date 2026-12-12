@@ -88,8 +88,9 @@ class ZoneTimingSet:
         return position >= offset
 
     def mark_started(self, zone_id: str, now: float) -> None:
-        self._roll_over(now)
-        self._started.add(zone_id)
+        # a start decided before a rollover belongs to the period that has ended
+        if now >= self._roll_over(now):
+            self._started.add(zone_id)
 
     def _roll_over(self, now: float) -> float:
         """Advance the clock, replanning on a new period, and return the current period start."""

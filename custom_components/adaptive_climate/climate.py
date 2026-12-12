@@ -1215,7 +1215,7 @@ class AdaptiveThermostat(
                 self._pid_controller.out_min = self._min_out
 
             pwm_controller = self._heater_controller.pwm_controller if self._heater_controller else None
-            if pwm_controller and old_mode == HVACMode.OFF and hvac_mode in (HVACMode.HEAT, HVACMode.COOL):
+            if pwm_controller and old_mode == HVACMode.OFF and hvac_mode != HVACMode.OFF:
                 pwm_controller.skip_slot_once()
 
         # --- Lock released: _hvac_mode is now committed ---

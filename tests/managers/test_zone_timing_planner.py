@@ -97,3 +97,8 @@ def test_max_load_falls_back_to_the_lowest_peak_not_the_first_candidate():
 def test_simultaneous_two_waves_exactly_at_the_cover_point():
     zones = [z("a", 1000, 4, h=240), z("b", 1410, 3, h=60), z("c", 1410, 2, h=240), z("d", 500, 1, h=120)]
     assert plan(zones, P, "simultaneous").offsets == {"a": 0, "c": 0, "b": 1290, "d": 1290}
+
+
+def test_simultaneous_second_wave_never_starts_before_the_period():
+    r = plan([z("a", 100, 2), z("b", 2800, 1, h=150)], P, "simultaneous")
+    assert r.offsets == {"a": 0, "b": 0}

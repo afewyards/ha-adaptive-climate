@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 
@@ -25,7 +25,9 @@ from .const import (
     DEFAULT_PUMP_FLOW_MIN_WRITE_INTERVAL,
     ZoneTiming,
 )
-from .managers.zone_timing import ZoneTimingManager, ZoneTimingSet
+
+if TYPE_CHECKING:
+    from .managers.zone_timing import ZoneTimingManager, ZoneTimingSet
 
 REMOVED_LOOPS_KEY = "loops"
 REMOVED_FLOW_PER_LOOP_KEY = "flow_per_loop"
@@ -162,6 +164,8 @@ def validate_zone_timing(config: dict[str, Any]) -> dict[str, Any]:
 
 def zone_timing_from_config(config: dict[str, Any], period: float) -> ZoneTimingManager | None:
     """Build the timing sets from validated domain config, or None when no level asks for timing."""
+    from .managers.zone_timing import ZoneTimingManager, ZoneTimingSet
+
     manifolds = config.get(CONF_MANIFOLDS) or []
     if all(
         level.get(CONF_ZONE_TIMING, ZoneTiming.INDEPENDENT) == ZoneTiming.INDEPENDENT for level in [config, *manifolds]

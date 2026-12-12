@@ -44,6 +44,17 @@ def test_one_start_per_period():
     assert s.may_start("a", 2700, due_at=1500)
 
 
+def test_start_decided_before_a_rollover_does_not_use_up_the_new_period():
+    s = seq()
+    s.report("a", "heat", 900, 0)
+    s.mark_started("a", 0)
+    s.report("b", "heat", 900, 2699.5)
+    assert s.may_start("b", 2699.5, due_at=2699.5)
+    s.report("a", "heat", 900, 2700.5)  # another zone rolls the clock over while b turns on
+    s.mark_started("b", 2699.5)
+    assert s.may_start("b", 2700 + 780, due_at=2700 + 780)
+
+
 def test_wait_cap_starts_a_zone_one_period_after_its_own_timer():
     s = seq()
     s.report("a", "heat", 900, 0)
