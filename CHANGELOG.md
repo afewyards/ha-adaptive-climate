@@ -1,6 +1,67 @@
 # CHANGELOG
 
 
+## v0.72.0 (2026-12-12)
+
+### Bug Fixes
+
+- **timing**: Don't let a zone without demand take a slot outside the chain
+  ([`f293d81`](https://github.com/afewyards/ha-adaptive-climate/commit/f293d81acff161f8d24f250454bce6191b348b50))
+
+- **timing**: Let a load equal to the limit fit despite float rounding
+  ([`6d32037`](https://github.com/afewyards/ha-adaptive-climate/commit/6d3203725c0bc06466f69c8b6f4fd43d9fb6ed5e))
+
+- **timing**: Make the replay fail on a broken gate and correct the zone timing page
+  ([`e57a34d`](https://github.com/afewyards/ha-adaptive-climate/commit/e57a34d8098600d225ad994dcd014ab8e806ef3b))
+
+- **timing**: Skip the slot on a lowered cooling setpoint
+  ([`2edc7c4`](https://github.com/afewyards/ha-adaptive-climate/commit/2edc7c4d40627604202bb90683c9c63b64a136db))
+
+A lowered setpoint in COOL sets force_off, not force_on, so with zone timing the cooler waited for
+  its slot. With a set, force_off in COOL now skips the gate like force_on. Without a set nothing
+  changes.
+
+Also: a start is booked at the time taken before the turn-on, so a rollover during it no longer uses
+  up the next period's slot; a 0 s own-timer start no longer uses up the slot; OFF to HEAT_COOL
+  skips the slot like HEAT and COOL; the second simultaneous wave never starts before the period;
+  manifold_config imports the timing sets lazily. The gate tests move to their own file, with a test
+  that drives two controllers on a real sequential set.
+
+- **timing**: Wait out min_closed_time before taking a slot
+  ([`d318993`](https://github.com/afewyards/ha-adaptive-climate/commit/d318993b64f2407e47de901f2c181a273a15ad94))
+
+A start the heater refuses no longer uses up the zone's slot for the period. The accumulator now
+  asks for its slot only after the at-target check, HEAT_COOL zones report as heat, the skip flag
+  lapses without demand, and a zone with no on-time to deliver keeps its own timer.
+
+### Documentation
+
+- **timing**: Describe zone timing and replay a day of pulses
+  ([`a2282a3`](https://github.com/afewyards/ha-adaptive-climate/commit/a2282a38f47810765f0338e697ee46b7ae1c93c5))
+
+- **timing**: Fix line breaks and cooling wording in slot skipping
+  ([`cf849e1`](https://github.com/afewyards/ha-adaptive-climate/commit/cf849e1e18901f8dd9f31768e0a737b4603df867))
+
+- **timing**: Say a setpoint change towards demand skips the slot in both modes
+  ([`46da459`](https://github.com/afewyards/ha-adaptive-climate/commit/46da4590e60e323e2ebbcd855d9a2c247af6ab71))
+
+Also correct which zones run on their own and what is logged for them.
+
+### Features
+
+- **timing**: Hold a zone's pulse until its slot
+  ([`b2b5722`](https://github.com/afewyards/ha-adaptive-climate/commit/b2b572237986ee55abd92fbff5b9b544ed48c69d))
+
+- **timing**: Keep a shared period clock per set of zones
+  ([`5f68ab6`](https://github.com/afewyards/ha-adaptive-climate/commit/5f68ab61f4ffdf121754ecc98cc36de28248e8bd))
+
+- **timing**: Plan start offsets for zones that share equipment
+  ([`2654366`](https://github.com/afewyards/ha-adaptive-climate/commit/26543665d0cd4e9781a47c5fd8bb3fbf235fdb94))
+
+- **timing**: Read zone_timing and max_flow from config
+  ([`d4d3804`](https://github.com/afewyards/ha-adaptive-climate/commit/d4d38044978609d79e9907ac431f972d400f1276))
+
+
 ## v0.71.5 (2026-12-11)
 
 ### Bug Fixes
