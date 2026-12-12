@@ -41,19 +41,29 @@ def starts(open_counts):
     return sum(before == 0 and after > 0 for before, after in zip([0, *open_counts], open_counts))
 
 
+def within_duty(open_counts, zone_count, on_time):
+    """No zone was open for more than its on-time in each of the day's periods."""
+    return sum(open_counts) * TICK <= zone_count * on_time * 33
+
+
 def test_sequential_joins_three_short_pulses_into_one_run():
     # two runs a period, not three: the pulse at 2400 runs into the next one at 2700
     assert starts(independent(600, (0, 1200, 2400))) >= 65
-    assert starts(timed(ZoneTiming.SEQUENTIAL, 600, 3)) <= 33
+    open_counts = timed(ZoneTiming.SEQUENTIAL, 600, 3)
+    assert 31 <= starts(open_counts) <= 33
+    assert max(open_counts) == 2
+    assert within_duty(open_counts, 3, 600)
 
 
 def test_simultaneous_low_demand_is_one_run_per_period():
     open_counts = timed(ZoneTiming.SIMULTANEOUS, 600, 6)
-    assert starts(open_counts) <= 33
+    assert 31 <= starts(open_counts) <= 33
     assert max(open_counts) == 6
+    assert within_duty(open_counts, 6, 600)
 
 
 def test_simultaneous_high_demand_keeps_the_source_running():
     open_counts = timed(ZoneTiming.SIMULTANEOUS, 1620, 6)
     assert starts(open_counts) <= 2
     assert min(open_counts[PERIOD // TICK :]) >= 3
+    assert within_duty(open_counts, 6, 1620)
