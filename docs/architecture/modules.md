@@ -47,3 +47,5 @@
 | `water_temp_interlocks.py` | Cooling interlock state machine (condensation/open-window park) |
 | `PumpFlowController` | System pump flow setpoint from open, fully actuated zones |
 | `pump_flow_math.py` | Pure pump-flow helpers: target, round-up, limits, write decision |
+| `zone_timing.py` | Shared period clock per set of zones; decides when a zone's PWM pulse may start |
+| `zone_timing_planner.py` | Pure planner: start offsets for `sequential` and `simultaneous` |

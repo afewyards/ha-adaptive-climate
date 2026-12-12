@@ -31,7 +31,7 @@ An advanced climate integration featuring PID control with automatic tuning, ada
 - **5-Term PID Control** - Advanced PID controller (P+I+D+E+F) with proportional-on-measurement, outdoor compensation, and thermal coupling feedforward
 - **Adaptive Learning** - Automatically learns thermal characteristics, optimizes PID parameters, weighted cycle learning to prevent premature convergence, and chronic approach detection
 - **Physics-Based Initialization** - Initial PID values calculated from zone properties, floor construction, and empirical HVAC data
-- **Multi-Zone Coordination** - Central heat source control, mode synchronization, thermal groups, and automatic HVAC mode switching
+- **Multi-Zone Coordination** - Central heat source control, mode synchronization, thermal groups, automatic HVAC mode switching, and [zone timing](docs/subsystems/zone-timing.md) for zones that share a pump or heat source
 - **Disturbance Handling** - Contact sensors, algorithmic open window detection, humidity-based steam detection (bathrooms)
 - **Energy Optimization** - Night setback with predictive pre-heating, outdoor compensation (Ke), setpoint feedforward
 - **Actuator Wear Tracking** - Cycle counting with predictive maintenance alerts
