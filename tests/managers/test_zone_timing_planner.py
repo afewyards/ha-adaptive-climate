@@ -79,3 +79,21 @@ def test_max_load_ignores_float_noise_between_chained_pulses():
     r = plan([z("a", 959.6, 6, h=241.0), z("b", 959.6, 6, h=169.8)], P, "sequential", max_load=7)
     assert r.offsets == {"a": 0, "b": pytest.approx(789.8)}
     assert not r.over_limit
+
+
+def test_max_load_equal_to_the_sum_of_two_flows_fits():
+    # 4.2 + 2.1 == 6.300000000000001
+    r = plan([z("a", 1200, 6), z("b", 1200, 4.2), z("c", 1200, 2.1)], P, "sequential", max_load=6.3)
+    assert r.offsets == {"a": 0, "b": 1080, "c": 1080}
+    assert not r.over_limit
+
+
+def test_max_load_falls_back_to_the_lowest_peak_not_the_first_candidate():
+    r = plan([z("a", 1800, 6), z("b", 600, 2), z("c", 900, 1)], P, "sequential", max_load=2.5)
+    assert r.offsets == {"a": 0, "b": 1680, "c": 1680}
+    assert r.over_limit
+
+
+def test_simultaneous_two_waves_exactly_at_the_cover_point():
+    zones = [z("a", 1000, 4, h=240), z("b", 1410, 3, h=60), z("c", 1410, 2, h=240), z("d", 500, 1, h=120)]
+    assert plan(zones, P, "simultaneous").offsets == {"a": 0, "c": 0, "b": 1290, "d": 1290}

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-# keeps float noise in "end - handover + handover" from counting as overlap
+# float noise: "end - handover + handover" must not count as overlap, nor 4.2 + 2.1 exceed 6.3
 _EPSILON = 1e-6
 
 
@@ -74,7 +74,7 @@ def _chain_under_load(
         ends = [start + other.on_time for other, start in starts]
         candidates = [max(0.0, end - zone.handover) for end in [max(ends), *ends, 0.0]] if ends else [0.0]
         peaks = [_peak(zone, candidate, starts, period) for candidate in candidates]
-        best = next((i for i, peak in enumerate(peaks) if peak <= max_load), None)
+        best = next((i for i, peak in enumerate(peaks) if peak <= max_load + _EPSILON), None)
         if best is None:
             best = peaks.index(min(peaks))
             over_limit = True
