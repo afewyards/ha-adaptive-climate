@@ -1,6 +1,18 @@
 # CHANGELOG
 
 
+## v0.72.1 (2026-12-13)
+
+### Bug Fixes
+
+- **setback**: Compare night setback times against local time
+  ([`e7ddacc`](https://github.com/afewyards/ha-adaptive-climate/commit/e7ddacc189b53cdd25d708978b3ee97195e38f23))
+
+The manager passed UTC into the check against the configured HH:MM times, so setback started and
+  ended an hour late in winter and two in summer. The preheat deadline in the state attributes had
+  the same shift.
+
+
 ## v0.72.0 (2026-12-12)
 
 ### Bug Fixes
