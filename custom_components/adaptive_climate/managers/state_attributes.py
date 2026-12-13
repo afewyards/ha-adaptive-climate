@@ -383,7 +383,7 @@ def _add_preheat_attributes(thermostat: SmartThermostat, attrs: dict[str, Any]) 
             # We need to call get_preheat_info with appropriate parameters
             # Need: now, current_temp, target_temp, outdoor_temp, deadline
 
-            now = dt_util.utcnow()
+            now = dt_util.as_local(dt_util.utcnow())
 
             # Get deadline from night setback config
             if thermostat._night_setback_config and "recovery_deadline" in thermostat._night_setback_config:

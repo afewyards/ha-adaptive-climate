@@ -640,3 +640,22 @@ class TestNightSetbackLearningGateEdgeCases:
 
             assert effective_target == 20.0, f"Status '{status}' should suppress setback"
             assert info.get("suppressed_reason") == "learning", f"Status '{status}' should have suppressed_reason"
+
+
+def test_setback_window_follows_local_time_not_utc():
+    """A 22:00 start applies at 22:30 local even while UTC is still 21:30."""
+    from datetime import timedelta, timezone
+
+    from custom_components.adaptive_climate.managers import night_setback_manager
+
+    manager = TestNightSetbackLearningGate()._create_manager()
+    utc_now = datetime(2024, 1, 15, 21, 30, tzinfo=timezone.utc)
+    cet = timezone(timedelta(hours=1))
+
+    with (
+        patch.object(night_setback_manager.dt_util, "utcnow", return_value=utc_now),
+        patch.object(night_setback_manager.dt_util, "as_local", side_effect=lambda d: d.astimezone(cet)),
+    ):
+        _, in_night_period, _ = manager.calculate_night_setback_adjustment()
+
+    assert in_night_period is True

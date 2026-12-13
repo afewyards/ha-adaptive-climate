@@ -111,6 +111,7 @@ class TestPreheatStateAttributes:
         # Mock dt_util.utcnow() to return a real datetime
         test_now = datetime(2024, 1, 15, 5, 0, 0)
         mock_dt_util.utcnow.return_value = test_now
+        mock_dt_util.as_local.side_effect = lambda d: d
 
         thermostat = self._create_base_thermostat()
 
@@ -157,6 +158,7 @@ class TestPreheatStateAttributes:
         # Mock dt_util.utcnow() to return a real datetime
         test_now = datetime(2024, 1, 15, 6, 50, 0)
         mock_dt_util.utcnow.return_value = test_now
+        mock_dt_util.as_local.side_effect = lambda d: d
 
         thermostat = self._create_base_thermostat()
 
@@ -282,6 +284,7 @@ class TestPreheatStateAttributes:
         # Mock dt_util.utcnow() to return a real datetime
         test_now = datetime(2024, 6, 15, 5, 0, 0)
         mock_dt_util.utcnow.return_value = test_now
+        mock_dt_util.as_local.side_effect = lambda d: d
 
         thermostat = self._create_base_thermostat()
 

@@ -229,7 +229,7 @@ class NightSetbackManager:
         Also applies auto-learning setback when conditions are met.
 
         Args:
-            current_time: Optional datetime for testing; defaults to dt_util.utcnow()
+            current_time: Optional datetime for testing; defaults to local time
 
         Returns:
             A tuple of (effective_target, in_night_period, night_setback_info) where:
@@ -238,7 +238,8 @@ class NightSetbackManager:
             - night_setback_info: Dict with additional info for state attributes
         """
         if current_time is None:
-            current_time = dt_util.utcnow()
+            # Configured times are local HH:MM, so compare against local time
+            current_time = dt_util.as_local(dt_util.utcnow())
 
         # Check if auto-learning setback should apply.
         # H11 / D9: Return in_night_period=False so downstream night-setback logic
@@ -400,7 +401,7 @@ class NightSetbackManager:
         This is the main interface method for getting the adjusted target temperature.
 
         Args:
-            current_time: Optional datetime for testing; defaults to dt_util.utcnow()
+            current_time: Optional datetime for testing; defaults to local time
 
         Returns:
             The effective target temperature after night setback adjustments
@@ -412,7 +413,7 @@ class NightSetbackManager:
         """Get state attributes for the night setback status.
 
         Args:
-            current_time: Optional datetime for testing; defaults to dt_util.utcnow()
+            current_time: Optional datetime for testing; defaults to local time
 
         Returns:
             Dictionary of state attributes

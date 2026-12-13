@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 
 mock_dt = MagicMock()
 mock_dt.utcnow = lambda: datetime.now(timezone.utc)
+mock_dt.as_local = lambda d: d
 
 
 # Add parse_datetime for manifold persistence
