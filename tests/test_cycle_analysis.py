@@ -227,6 +227,15 @@ class TestCalculateSettlingTime:
         assert settling_time is not None
         assert settling_time == pytest.approx(15.0, abs=0.1)
 
+    def test_settling_time_counts_the_last_entry_into_the_band(self):
+        """A room that leaves the band again settles when it comes back, not at the first entry."""
+        base_time = datetime(2024, 1, 1, 10, 0)
+        temps = [21.0, 21.0, 21.1, 21.1, 21.4, 21.5, 21.3, 21.1, 21.0]
+        history = [(base_time + timedelta(minutes=5 * i), t) for i, t in enumerate(temps)]
+
+        assert calculate_settling_time(history, 21.0, tolerance=0.2, reference_time=base_time) == pytest.approx(35.0)
+        assert calculate_settling_time(history[:6], 21.0, tolerance=0.2, reference_time=base_time) is None
+
 
 class TestCycleMetrics:
     """Test CycleMetrics dataclass."""

@@ -39,6 +39,7 @@ from custom_components.adaptive_climate.const import (
 
 # Module-level patches for dt_util and time
 pytestmark = [
+    pytest.mark.usefixtures("no_settling_window"),
     pytest.mark.asyncio,
 ]
 

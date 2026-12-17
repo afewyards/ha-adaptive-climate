@@ -9,6 +9,7 @@ from custom_components.adaptive_climate.managers.cycle_tracker import (
     CycleState,
     CycleTrackerManager,
 )
+from custom_components.adaptive_climate.managers.cycle_metrics import CycleMetricsRecorder
 from custom_components.adaptive_climate.managers.events import (
     CycleEventDispatcher,
     CycleStartedEvent,
@@ -20,6 +21,9 @@ from custom_components.adaptive_climate.managers.events import (
     HeatingEndedEvent,
 )
 from homeassistant.util import dt as dt_util
+
+
+pytestmark = pytest.mark.usefixtures("no_settling_window")
 
 
 @pytest.fixture(autouse=True)
@@ -1079,6 +1083,59 @@ class TestCycleTrackerMADSettling:
             assert not cycle_tracker._is_settling_complete()
 
         cycle_tracker._temperature_history.append((datetime(2025, 1, 14, 10, 24, 0), 19.9))
+        assert cycle_tracker._is_settling_complete()
+
+    def test_settling_waits_for_the_settling_window(self, cycle_tracker, dispatcher, monkeypatch):
+        """A room that is flat right after the heater stops is not settled until the window has passed."""
+        monkeypatch.setattr(CycleMetricsRecorder, "get_settling_window_minutes", lambda self: 30)
+        off = datetime(2025, 1, 14, 10, 15, 0)
+        dispatcher.emit(
+            CycleStartedEvent(
+                hvac_mode="heat", timestamp=off - timedelta(minutes=15), target_temp=20.0, current_temp=19.7
+            )
+        )
+        dispatcher.emit(SettlingStartedEvent(hvac_mode="heat", timestamp=off))
+
+        for i in range(30):
+            cycle_tracker._temperature_history.append((off + timedelta(minutes=i), 19.9))
+            assert not cycle_tracker._is_settling_complete()
+
+        cycle_tracker._temperature_history.append((off + timedelta(minutes=30), 19.9))
+        assert cycle_tracker._is_settling_complete()
+
+    def test_settling_window_counts_from_the_last_valve_close(self, cycle_tracker, dispatcher, monkeypatch):
+        """In PWM mode the session ends long after the last pulse; that wait is part of the window."""
+        monkeypatch.setattr(CycleMetricsRecorder, "get_settling_window_minutes", lambda self: 30)
+        session_end = datetime(2025, 1, 14, 10, 45, 0)
+        dispatcher.emit(
+            CycleStartedEvent(
+                hvac_mode="heat", timestamp=session_end - timedelta(minutes=45), target_temp=20.0, current_temp=19.7
+            )
+        )
+        dispatcher.emit(HeatingEndedEvent(hvac_mode="heat", timestamp=session_end - timedelta(minutes=30)))
+        dispatcher.emit(SettlingStartedEvent(hvac_mode="heat", timestamp=session_end))
+
+        for i in range(10):
+            cycle_tracker._temperature_history.append((session_end + timedelta(seconds=30 * i), 19.9))
+        assert cycle_tracker._is_settling_complete()
+
+    def test_settling_window_is_capped_at_half_the_timeout(self, cycle_tracker, dispatcher, monkeypatch):
+        """A window longer than the timeout must still leave the stability check room to run."""
+        monkeypatch.setattr(CycleMetricsRecorder, "get_settling_window_minutes", lambda self: 500)
+        off = datetime(2025, 1, 14, 10, 15, 0)
+        half_timeout = cycle_tracker._max_settling_time_minutes // 2
+        dispatcher.emit(
+            CycleStartedEvent(
+                hvac_mode="heat", timestamp=off - timedelta(minutes=15), target_temp=20.0, current_temp=19.7
+            )
+        )
+        dispatcher.emit(SettlingStartedEvent(hvac_mode="heat", timestamp=off))
+
+        for i in range(half_timeout - 10, half_timeout):
+            cycle_tracker._temperature_history.append((off + timedelta(minutes=i), 19.9))
+        assert not cycle_tracker._is_settling_complete()
+
+        cycle_tracker._temperature_history.append((off + timedelta(minutes=half_timeout), 19.9))
         assert cycle_tracker._is_settling_complete()
 
     def test_settling_mad_vs_variance(self, cycle_tracker, dispatcher):

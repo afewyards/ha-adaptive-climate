@@ -25,6 +25,9 @@ from custom_components.adaptive_climate.adaptive.cycle_analysis import CycleMetr
 from homeassistant.util import dt as dt_util
 
 
+pytestmark = pytest.mark.usefixtures("no_settling_window")
+
+
 @pytest.fixture(autouse=True)
 def mock_dt_util():
     """Mock dt_util.utcnow() to return a dynamic datetime for duration calculations."""

@@ -766,8 +766,9 @@ class CycleTrackerManager:
 
         Settling is considered complete when:
         1. At least 10 samples (5 minutes at 30-second intervals) are collected since heating stopped
-        2. MAD of last 10 samples < SETTLING_MAD_THRESHOLD (stable temperature)
-        3. Current temperature is within 0.5°C of target
+        2. The heating type's settling window has passed since the last valve close
+        3. MAD of last 10 samples < SETTLING_MAD_THRESHOLD (stable temperature)
+        4. Current temperature is within 0.5°C of target
 
         Uses Median Absolute Deviation (MAD) instead of variance for robustness
         to outliers (e.g., brief sensor noise, single errant reading).
@@ -780,13 +781,24 @@ class CycleTrackerManager:
         # Samples from while the heater was still on say nothing about settling: a room held
         # steady by the heater would otherwise count as settled on the first sample after it stops.
         started = self._settling_started_at
-        settling_temps = [temp for ts, temp in self._temperature_history if started is None or ts >= started]
+        settling = [(ts, temp) for ts, temp in self._temperature_history if started is None or ts >= started]
 
         # Need minimum 10 samples for settling detection
-        if len(settling_temps) < 10:
+        if len(settling) < 10:
             return False
 
-        last_temps = settling_temps[-10:]
+        # Stored heat keeps arriving after the heater stops, so a flat first few minutes proves
+        # nothing. Counted from the last valve close, which in PWM mode is well before the session
+        # ends. Capped at half the timeout so the stability check still gets to run.
+        if started is not None:
+            off = self._metrics_recorder._last_valve_close(self._cycle_start_time) or started
+            hold_minutes = min(
+                self._metrics_recorder.get_settling_window_minutes(), self._max_settling_time_minutes / 2
+            )
+            if (settling[-1][0] - off).total_seconds() < hold_minutes * 60:
+                return False
+
+        last_temps = [temp for _, temp in settling[-10:]]
 
         # Calculate MAD (robust alternative to variance)
         mad = self._calculate_mad(last_temps)

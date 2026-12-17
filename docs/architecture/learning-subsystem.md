@@ -375,7 +375,7 @@ These modules participate in learning primarily as inputs (providing data) or ga
 - Tracks heating cycle lifecycle: start, heating phase, settling phase, completion
 - Subscribes to 9 event types from `CycleEventDispatcher`
 - Creates `CycleMetricsRecorder` internally for metrics calculation
-- `_is_settling_complete()` -- MAD-based stability detection for settling
+- `_is_settling_complete()` -- MAD-based stability detection for settling, once the heating type's settling window has passed since the last valve close
 - `_finalize_cycle()` -- Delegates to `CycleMetricsRecorder.record_cycle_metrics()`
 
 **Dependencies:** `managers/events.py` (CycleEventDispatcher), `managers/cycle_metrics.py` (CycleMetricsRecorder)

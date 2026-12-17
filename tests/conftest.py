@@ -277,6 +277,14 @@ def pytest_runtest_setup(item):
 
 
 @pytest.fixture
+def no_settling_window(monkeypatch):
+    """Let cycles settle on stability alone; the hold has its own tests."""
+    from custom_components.adaptive_climate.managers.cycle_metrics import CycleMetricsRecorder
+
+    monkeypatch.setattr(CycleMetricsRecorder, "get_settling_window_minutes", lambda self: 0)
+
+
+@pytest.fixture
 def mock_hass():
     """Create a shared mock Home Assistant instance.
 

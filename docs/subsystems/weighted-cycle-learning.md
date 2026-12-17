@@ -53,3 +53,7 @@ The maintenance contribution never exceeds the mode's current confidence. It is 
 | radiator | 30 min |
 | convector | 15 min |
 | forced_air | 10 min |
+
+A cycle stays open for this window after the last valve close (capped at half the settling timeout), so heat still stored in the floor or radiator shows up in the cycle. After that it closes once the last 10 samples are stable and within 0.5°C of the setpoint, or at the timeout. A new heating start closes it straight away.
+
+Settling time is measured from heater-off to the last time the room enters the ±0.2°C band. A room that never leaves the band scores about zero; one that is still outside it when the cycle closes has no settling time.

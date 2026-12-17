@@ -508,7 +508,7 @@ def calculate_settling_time(
     reference_time: datetime | None = None,
 ) -> float | None:
     """
-    Calculate time required for temperature to settle within tolerance band.
+    Calculate time until the temperature enters the tolerance band for the last time.
 
     Args:
         temperature_history: List of (timestamp, temperature) tuples
@@ -520,7 +520,8 @@ def calculate_settling_time(
                        If before first sample, uses first sample timestamp.
 
     Returns:
-        Settling time in minutes from reference_time (or first sample), or None if never settles
+        Settling time in minutes from reference_time (or first sample), or None if the
+        history ends outside the band
     """
     if len(temperature_history) < 2:
         return None
@@ -533,32 +534,13 @@ def calculate_settling_time(
         # Legacy behavior: use first sample timestamp
         start_time = temperature_history[0][0]
 
+    # Start of the last unbroken run inside the band: a room that drifts out again had not settled.
     settle_index = None
-
-    # Find first entry into tolerance band that persists, starting from start_time
-    for i, (timestamp, temp) in enumerate(temperature_history):
-        # Skip samples before start_time
-        if timestamp < start_time:
-            continue
-
-        within_tolerance = abs(temp - target_temp) <= tolerance
-
-        if within_tolerance:
-            # Check if it stays within tolerance
-            # Need at least 3 more samples or until the end
-            remaining = temperature_history[i:]
-            if len(remaining) >= 3:
-                # Check if next samples stay within tolerance
-                stays_settled = all(abs(t - target_temp) <= tolerance for _, t in remaining[:3])
-                if stays_settled:
-                    settle_index = i
-                    break
-            elif len(remaining) > 0:
-                # At end of history, check if all remaining stay within tolerance
-                stays_settled = all(abs(t - target_temp) <= tolerance for _, t in remaining)
-                if stays_settled:
-                    settle_index = i
-                    break
+    for i in range(len(temperature_history) - 1, -1, -1):
+        timestamp, temp = temperature_history[i]
+        if timestamp < start_time or abs(temp - target_temp) > tolerance:
+            break
+        settle_index = i
 
     if settle_index is None:
         return None

@@ -21,6 +21,9 @@ from custom_components.adaptive_climate.adaptive.cycle_analysis import CycleMetr
 from custom_components.adaptive_climate.const import HeatingType
 
 
+pytestmark = pytest.mark.usefixtures("no_settling_window")
+
+
 class TestFullPIDFeedbackLoop:
     """Test A1: Full PID feedback loop with real components."""
 
