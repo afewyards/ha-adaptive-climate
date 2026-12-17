@@ -117,7 +117,8 @@ class HeaterTimerManager:
         self._valve_open_timer = async_call_later(
             self._hass,
             self._valve_actuation_time,
-            lambda _: self._on_heating_started(hvac_mode),
+            # Without @callback HA runs the lambda in an executor thread.
+            callback(lambda _: self._on_heating_started(hvac_mode)),
         )
 
     @callback
@@ -139,7 +140,7 @@ class HeaterTimerManager:
         self._valve_close_timer = async_call_later(
             self._hass,
             half_valve_time,
-            lambda _, c=committed_heat_seconds: self._on_heating_ended(hvac_mode, c),
+            callback(lambda _, c=committed_heat_seconds: self._on_heating_ended(hvac_mode, c)),
         )
 
     @callback
@@ -167,7 +168,7 @@ class HeaterTimerManager:
         self._demand_zero_timer = async_call_later(
             self._hass,
             float(2 * self._pwm),
-            lambda _: self._on_demand_zero(hvac_mode, was_clamped),
+            callback(lambda _: self._on_demand_zero(hvac_mode, was_clamped)),
         )
 
     def cancel_demand_zero(self) -> None:
@@ -206,7 +207,7 @@ class HeaterTimerManager:
         self._low_output_timer = async_call_later(
             self._hass,
             float(2 * self._pwm),
-            lambda _: self._on_low_output(hvac_mode, was_clamped),
+            callback(lambda _: self._on_low_output(hvac_mode, was_clamped)),
         )
 
     def cancel_low_output(self) -> None:
@@ -237,7 +238,7 @@ class HeaterTimerManager:
         self._command_verify_timer = async_call_later(
             self._hass,
             delay,
-            lambda _: self._on_command_verify(verify_cb),
+            callback(lambda _: self._on_command_verify(verify_cb)),
         )
 
     def cancel_command_verify(self) -> None:
