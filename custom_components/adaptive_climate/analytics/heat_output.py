@@ -139,7 +139,8 @@ class HeatOutputCalculator:
             Heat output in kW, or None if no flow rate available
         """
         # Use measured flow rate if available, otherwise use fallback
-        flow_rate = measured_flow_rate_lpm or self.fallback_flow_rate_lpm
+        # a measured 0 is a pump standing still, not a missing reading
+        flow_rate = self.fallback_flow_rate_lpm if measured_flow_rate_lpm is None else measured_flow_rate_lpm
 
         if flow_rate is None:
             return None

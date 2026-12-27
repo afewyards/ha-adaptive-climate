@@ -427,7 +427,7 @@ class HeatOutputSensor(AdaptiveThermostatSensor):
         # Cache values for attributes
         self._supply_temp = supply_temp
         self._return_temp = return_temp
-        self._flow_rate = flow_rate or self._fallback_flow_rate
+        self._flow_rate = self._fallback_flow_rate if flow_rate is None else flow_rate
         self._delta_t = supply_temp - return_temp if supply_temp > return_temp else None
 
         # Calculate heat output using the calculator
@@ -445,7 +445,7 @@ class HeatOutputSensor(AdaptiveThermostatSensor):
                 supply_temp,
                 return_temp,
                 supply_temp - return_temp,
-                flow_rate or self._fallback_flow_rate,
+                self._flow_rate,
             )
 
         return heat_output

@@ -1405,6 +1405,13 @@ class TestHeatOutputEdgeCases:
         expected = calculate_heat_output_kw(35.0, 34.0, 0.5)
         assert result == pytest.approx(expected, rel=0.01)
 
+    def test_heat_output_is_zero_when_the_measured_flow_is_zero(self, mock_hass):
+        calculator = HeatOutputCalculator(fallback_flow_rate_lpm=0.5)
+
+        result = calculator.calculate_with_fallback(supply_temp_c=35.0, return_temp_c=30.0, measured_flow_rate_lpm=0.0)
+
+        assert result == 0.0
+
     def test_heat_output_high_flow_rate(self, mock_hass):
         """Test heat output with high flow rate."""
         calculator = HeatOutputCalculator(fallback_flow_rate_lpm=5.0)
