@@ -1,6 +1,23 @@
 # CHANGELOG
 
 
+## v0.73.0 (2026-12-27)
+
+### Features
+
+- **timing**: Start a pulse early when the last open valve closes
+  ([`7308e53`](https://github.com/afewyards/ha-adaptive-climate/commit/7308e536040c22e94c62f23ad18458eced23ecc0))
+
+In a sequential set the pump stopped whenever the last open valve closed before the next slot was
+  due, most often just before a period boundary.
+
+A zone waiting for its slot now starts when every open valve is within its handover of closing. Once
+  all planned pulses of a period have started, a zone may start the next period's pulse the same
+  way; it counts as that period's pulse. Neither moves a pulse by more than a quarter period.
+
+Zones report when their open valve is due to close so the set can tell.
+
+
 ## v0.72.1 (2026-12-13)
 
 ### Bug Fixes
