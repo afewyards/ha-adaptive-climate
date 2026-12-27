@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
@@ -716,7 +717,9 @@ class HeaterController:
                     )
                     set_time_changed(time.monotonic())
                 if self._pwm_controller:
-                    self._pwm_controller.report_output(hvac_mode, self._pwm, started=not device_is_active)
+                    self._pwm_controller.report_output(
+                        hvac_mode, self._pwm, started=not device_is_active, closes_at=math.inf
+                    )
                 await self.async_turn_on(
                     hvac_mode=hvac_mode,
                     get_cycle_start_time=get_cycle_start_time,
@@ -748,7 +751,7 @@ class HeaterController:
                     set_last_heat_cycle_time=set_last_heat_cycle_time,
                 )
                 if self._pwm_controller:
-                    self._pwm_controller.report_output(hvac_mode, 0)
+                    self._pwm_controller.report_closing(hvac_mode, self, time_changed)
         else:
             await self.async_set_valve_value(abs(control_output), hvac_mode)
 

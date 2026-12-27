@@ -164,3 +164,102 @@ def test_join_picks_manifold_set_house_set_or_none():
     assert m.join("climate.b", 2700, 120, 0) is None
     assert m.join("climate.c", 2700, 120, 0) is house
     assert m.join("climate.d", 3300, 120, 0) is None  # own PWM period
+
+
+def planned():
+    """seq() in its second period: slots a 0, c 780, b 1560, each 900 s; a has started."""
+    s = seq()
+    for zid in "abc":
+        s.report(zid, "heat", 900, 0)
+    assert s.may_start("a", 2700, due_at=2700)
+    s.mark_started("a", 2700)
+    return s
+
+
+def test_next_pulse_is_brought_forward_when_the_last_open_valve_closes_early():
+    s = planned()
+    s.report("a", "heat", 500, 2700 + 300, closes_at=2700 + 500)
+    assert not s.may_start("c", 2700 + 379, due_at=2700)  # a still open for more than the handover
+    assert s.may_start("c", 2700 + 380, due_at=2700)
+
+
+def test_pulse_is_not_brought_forward_while_another_valve_stays_open():
+    s = planned()
+    s.report("a", "heat", 500, 2700 + 300, closes_at=2700 + 500)
+    s.report("b", "heat", 900, 2700 + 300, closes_at=2700 + 1200)
+    assert not s.may_start("c", 2700 + 400, due_at=2700)
+
+
+def test_pulse_is_brought_forward_a_quarter_period_at_most():
+    s = planned()
+    s.report("a", "heat", 100, 2700 + 60, closes_at=2700 + 100)
+    assert not s.may_start("c", 2700 + 104, due_at=2700)  # slot 676 s away
+    assert s.may_start("c", 2700 + 105, due_at=2700)
+
+
+def test_only_one_zone_is_brought_forward_on_a_closing_valve():
+    s = planned()
+    s.report("a", "heat", 500, 2700 + 300, closes_at=2700 + 500)
+    s.report("b", "heat", 900, 2700 + 300)
+    s._offsets["heat"]["b"] = 900  # both within reach
+    assert s.may_start("c", 2700 + 400, due_at=2700)
+    s.mark_started("c", 2700 + 400)
+    assert not s.may_start("b", 2700 + 401, due_at=2700)
+
+
+def test_valve_that_closed_without_reporting_brings_nothing_forward():
+    s = planned()
+    s.report("a", "heat", 500, 2700 + 60, closes_at=2700 + 100)
+    assert not s.may_start("c", 2700 + 300, due_at=2700)
+
+
+def test_zone_without_demand_is_not_brought_forward():
+    s = planned()
+    s.report("a", "heat", 500, 2700 + 300, closes_at=2700 + 500)
+    s.report("c", "heat", 0, 2700 + 300)
+    assert not s.may_start("c", 2700 + 400, due_at=2700)
+
+
+def all_started():
+    s = planned()
+    for zid in "cb":
+        s.mark_started(zid, 2700 + 1)
+    s.report("a", "heat", 900, 2700 + 900)
+    s.report("c", "heat", 900, 2700 + 1680)
+    s.report("b", "heat", 900, 5000, closes_at=5160)
+    return s
+
+
+def test_next_period_pulse_starts_early_when_the_last_valve_closes_before_the_rollover():
+    s = all_started()
+    assert not s.may_start("a", 5039, due_at=5400)
+    assert s.may_start("a", 5040, due_at=5400)
+    s.mark_started("a", 5040)
+    assert not s.may_start("c", 5100, due_at=5400)  # a is open now
+    s.report("a", "heat", 900, 5400, closes_at=5940)
+    assert not s.may_start("a", 5400, due_at=5400)  # it was this period's pulse
+    assert s.may_start("c", 5400 + 780, due_at=5400)
+
+
+def test_next_period_pulse_does_not_start_more_than_a_quarter_period_early():
+    s = all_started()
+    s.report("b", "heat", 900, 4000, closes_at=4100)
+    assert not s.may_start("a", 4050, due_at=5400)
+
+
+def test_next_period_pulse_waits_while_a_planned_pulse_is_pending():
+    s = planned()
+    s.mark_started("c", 2700 + 1)
+    s.report("c", "heat", 900, 5000, closes_at=5160)
+    assert not s.may_start("a", 5100, due_at=5400)  # b has not had its pulse
+
+
+def test_simultaneous_set_starts_nothing_early():
+    s = ZoneTimingSet("sim", ZoneTiming.SIMULTANEOUS, 2700, {})
+    for zid in "ab":
+        s.add_member(zid, 120, 0)
+        s.report(zid, "heat", 900, 0)
+    s.mark_started("a", 0)
+    s.mark_started("b", 0)
+    s.report("b", "heat", 900, 2500, closes_at=2600)
+    assert not s.may_start("a", 2550, due_at=2700)

@@ -42,6 +42,14 @@ adaptive_climate:
 
 Preset changes, night setback recovery and preheat wait for their slot.
 
+**Starting early** (`sequential`): the pump stops when the last open valve closes before the next slot is due. Two rules keep it running, both only when every open valve of the set is within the zone's handover of closing:
+- A zone waiting for its slot starts now when the slot is at most a quarter period away.
+- When every planned pulse of the period has started and the period ends within a quarter period, a zone that already had its pulse starts the next period's pulse now. It counts as that period's pulse, so the zone gets no extra one.
+
+No pulse starts more than a quarter period early, and its length still follows the PID output. A valve that closes at once because demand dropped is only noticed on the next zone's control tick, so the pump can still stop for up to one control interval. A single zone at high output still closes for its `min_closed_time` once a period.
+
+The early pulse of the next period is not planned around: the zone in that period's first slot still starts at the rollover, so the two can be open together for a while.
+
 **Max flow** (`sequential` only, unset by default): the planner keeps the flow open at once under this figure where the pulses fit, placing the heaviest zones first. Handover overlaps do not count. It applies to the level it is written on; a manifold set does not take the house value. Config is rejected when the level is not `sequential` or the value is below a single zone's flow. A house-set zone without a manifold `flow` makes the limit unusable: it is ignored with one warning.
 
 **Limits:**

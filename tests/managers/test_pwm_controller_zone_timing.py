@@ -1,6 +1,7 @@
 """Tests for the zone timing gate in PWMController."""
 
 import pytest
+import math
 from unittest.mock import ANY, MagicMock, AsyncMock, patch
 from custom_components.adaptive_climate.managers.pwm_controller import PWMController
 
@@ -263,7 +264,7 @@ class TestPWMControllerZoneTiming:
             heater.async_turn_on.side_effect = lambda **_: setattr(clock.monotonic, "return_value", 1010.0)
             await _switch(controller, heater, time_changed=0.0)
 
-        zone_set.mark_started.assert_called_once_with("climate.test", 1000.0)
+        zone_set.mark_started.assert_called_once_with("climate.test", 1000.0, 900.0)
 
     async def test_skip_slot_once_is_used_up_by_one_start(self, mock_thermostat):
         controller = _timed_controller(mock_thermostat)
@@ -285,10 +286,31 @@ class TestPWMControllerZoneTiming:
         controller.set_zone_timing(zone_set)
 
         await _switch(controller, _heater(), output=50.0)
-        zone_set.report.assert_called_with("climate.test", "heat", 1350, ANY)
+        zone_set.report.assert_called_with("climate.test", "heat", 1350, ANY, None)
 
         await _switch(controller, _heater(), output=0.0)
-        zone_set.report.assert_called_with("climate.test", "heat", 0, ANY)
+        zone_set.report.assert_called_with("climate.test", "heat", 0, ANY, None)
+
+    async def test_open_valve_reports_when_it_closes(self, mock_thermostat):
+        controller = _timed_controller(mock_thermostat)
+        zone_set = _zone_set()
+        controller.set_zone_timing(zone_set)
+
+        await _switch(controller, _heater(active=True), output=50.0, time_changed=1000.0)
+
+        zone_set.report.assert_called_with("climate.test", "heat", 1350, ANY, 2350.0)
+
+    async def test_valve_held_open_by_its_minimum_open_time_reports_when_that_ends(self, mock_thermostat):
+        import time
+
+        controller = _timed_controller(mock_thermostat)
+        zone_set = _zone_set()
+        controller.set_zone_timing(zone_set)
+        opened = time.monotonic() - 60
+
+        await _switch(controller, _heater(active=True), output=0.0, time_changed=opened)
+
+        zone_set.report.assert_called_with("climate.test", "heat", 0.0, ANY, opened + 900)
 
     async def test_accumulator_pulse_waits_for_its_slot(self, mock_thermostat):
         controller = _timed_controller(mock_thermostat)
@@ -345,7 +367,7 @@ class TestPWMControllerZoneTiming:
             set_force_off=MagicMock(),
         )
 
-        zone_set.report.assert_called_once_with("climate.test", "heat", 2700, ANY)
+        zone_set.report.assert_called_once_with("climate.test", "heat", 2700, ANY, math.inf)
         zone_set.mark_started.assert_called_once()
 
     async def test_slot_inside_min_closed_time_is_not_claimed(self, mock_thermostat):
@@ -417,7 +439,7 @@ class TestPWMControllerZoneTiming:
 
         await _switch(controller, heater)
         heater.async_turn_on.assert_not_awaited()
-        zone_set.report.assert_called_with("climate.test", "heat", 0, ANY)
+        zone_set.report.assert_called_with("climate.test", "heat", 0, ANY, None)
 
         await _switch(controller, heater, time_changed=time.monotonic() - 2700)
         heater.async_turn_on.assert_awaited()

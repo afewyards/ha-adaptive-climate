@@ -22,6 +22,7 @@ from .heat_pipeline import HeatPipeline
 
 if TYPE_CHECKING:
     from ..climate import AdaptiveThermostat
+    from .heater_controller import HeaterController
     from .zone_timing import ZoneTimingSet
 
 _LOGGER = logging.getLogger(__name__)
@@ -84,14 +85,20 @@ class PWMController:
             self._skip_slot = True
 
     def report_output(
-        self, hvac_mode: HVACMode, on_time: float, started: bool = False, now: float | None = None
+        self,
+        hvac_mode: HVACMode,
+        on_time: float,
+        started: bool = False,
+        now: float | None = None,
+        closes_at: float | None = None,
     ) -> None:
-        """Tell the zone's timing set the commanded on-time (0: no demand), and whether the pulse just started."""
+        """Tell the zone's timing set the commanded on-time (0: no demand), whether the pulse just started,
+        and when the open valve is due to close."""
         if self._zone_set is None:
             return
         mode = "cool" if hvac_mode == HVACMode.COOL else "heat"  # HEAT_COOL drives the heater
         now = time.monotonic() if now is None else now
-        self._zone_set.report(self._thermostat.entity_id, mode, on_time, now)
+        self._zone_set.report(self._thermostat.entity_id, mode, on_time, now, closes_at)
         if started:
             self._mark_started(now)
 
@@ -99,7 +106,20 @@ class PWMController:
         """Book the start at ``now``, taken before the turn-on, so a rollover during it cannot move it."""
         self._skip_slot = False
         if self._zone_set is not None:
-            self._zone_set.mark_started(self._thermostat.entity_id, now)
+            self._zone_set.mark_started(self._thermostat.entity_id, now, self._held_open_time)
+
+    @property
+    def _held_open_time(self) -> float:
+        """How long HeaterController keeps a valve open at least (its effective_min_open_time)."""
+        return self._min_open_time + self._valve_actuation_time + self._transport_delay
+
+    def report_closing(self, hvac_mode: HVACMode, heater_controller: HeaterController, time_changed: float) -> None:
+        """Report no demand; a valve that is still open closes now, or when its minimum open time is over."""
+        if self._zone_set is None:
+            return
+        now = time.monotonic()
+        closes_at = max(now, time_changed + self._held_open_time) if heater_controller.is_active(hvac_mode) else None
+        self.report_output(hvac_mode, 0.0, now=now, closes_at=closes_at)
 
     def _may_start(
         self,
@@ -321,7 +341,7 @@ class PWMController:
             self._duty_accumulator_seconds = 0.0
             self._last_accumulator_calc_time = None
             self._skip_slot = False
-            self.report_output(hvac_mode, 0.0)
+            self.report_closing(hvac_mode, heater_controller, time_changed)
             await heater_controller.async_turn_off(
                 hvac_mode=hvac_mode,
                 get_cycle_start_time=get_cycle_start_time,
@@ -358,6 +378,7 @@ class PWMController:
                 # Reset accumulator to prevent immediate re-firing after turn-off
                 self._duty_accumulator_seconds = 0.0
                 self._last_accumulator_calc_time = None
+                self.report_closing(hvac_mode, heater_controller, time_changed)
                 await heater_controller.async_turn_off(
                     hvac_mode=hvac_mode,
                     get_cycle_start_time=get_cycle_start_time,
@@ -499,7 +520,8 @@ class PWMController:
         # Calculate when to send the close command (earlier by half valve actuation time)
         close_command_offset = self.get_close_command_offset()
         time_to_close = time_on - close_command_offset
-        self.report_output(hvac_mode, max(time_to_close, 0.0))
+        closes_at = time_changed + max(time_to_close, self._held_open_time) if is_device_active else None
+        self.report_output(hvac_mode, max(time_to_close, 0.0), closes_at=closes_at)
 
         if is_device_active:
             if time_to_close <= time_passed or force_off:
