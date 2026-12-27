@@ -1,6 +1,31 @@
 # CHANGELOG
 
 
+## v0.73.1 (2026-12-27)
+
+### Bug Fixes
+
+- **heater**: Run the heater timers on the event loop
+  ([`d985a6e`](https://github.com/afewyards/ha-adaptive-climate/commit/d985a6e356b4398137748e81c6fbc18fa3a665e1))
+
+The timers handed a bare lambda to async_call_later, so Home Assistant ran them in a worker thread.
+  The switch command verify then failed with a RuntimeError each time it fired and never ran, and
+  the other four timers changed cycle state from outside the loop. We now mark the lambdas as
+  callbacks.
+
+- **learning**: Measure settling to the last time the room enters the band
+  ([`992a4de`](https://github.com/afewyards/ha-adaptive-climate/commit/992a4deda94912429befe12c9d6a646ef34545a0))
+
+Settling time stopped at the first three samples inside the band, so a room that was at setpoint
+  when the heater stopped scored about a minute even when it overshot afterwards. We now count to
+  the start of the last unbroken run inside the band, and a cycle that ends outside it has no
+  settling time.
+
+A cycle also stays open for the heating type's settling window after the last valve close, capped at
+  half the settling timeout. Valve-mode zones used to close as soon as ten flat samples were in,
+  before the stored heat arrived.
+
+
 ## v0.73.0 (2026-12-27)
 
 ### Features
