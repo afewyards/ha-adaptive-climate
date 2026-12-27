@@ -538,7 +538,13 @@ def calculate_settling_time(
     settle_index = None
     for i in range(len(temperature_history) - 1, -1, -1):
         timestamp, temp = temperature_history[i]
-        if timestamp < start_time or abs(temp - target_temp) > tolerance:
+        in_band = abs(temp - target_temp) <= tolerance
+        if timestamp < start_time:
+            # in the band on both sides of the start: it never left, so no wait for the next sample
+            if in_band and settle_index is not None:
+                return 0.0
+            break
+        if not in_band:
             break
         settle_index = i
 

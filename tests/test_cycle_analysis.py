@@ -227,6 +227,24 @@ class TestCalculateSettlingTime:
         assert settling_time is not None
         assert settling_time == pytest.approx(15.0, abs=0.1)
 
+    def test_settling_time_is_zero_when_the_room_stays_in_the_band_across_heater_off(self):
+        base_time = datetime(2024, 1, 1, 10, 0, 0)
+        history = [(base_time + timedelta(minutes=m), 21.0) for m in range(5)]
+        off = base_time + timedelta(minutes=1, seconds=1)  # between two samples
+
+        assert calculate_settling_time(history, 21.0, reference_time=off) == 0.0
+
+    def test_settling_time_waits_for_the_first_sample_in_the_band_after_heater_off(self):
+        base_time = datetime(2024, 1, 1, 10, 0, 0)
+        history = [
+            (base_time, 20.5),
+            (base_time + timedelta(minutes=1), 20.5),
+            (base_time + timedelta(minutes=2), 21.0),
+        ]
+        off = base_time + timedelta(minutes=1, seconds=30)
+
+        assert calculate_settling_time(history, 21.0, reference_time=off) == 0.5
+
     def test_settling_time_counts_the_last_entry_into_the_band(self):
         """A room that leaves the band again settles when it comes back, not at the first entry."""
         base_time = datetime(2024, 1, 1, 10, 0)
