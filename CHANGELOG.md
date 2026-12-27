@@ -1,6 +1,25 @@
 # CHANGELOG
 
 
+## v0.73.2 (2026-12-27)
+
+### Bug Fixes
+
+- **learning**: Score zero settling time when the room never leaves the band
+  ([`29d6987`](https://github.com/afewyards/ha-adaptive-climate/commit/29d6987ce905218bba0e8b4a399e86b13bc09615))
+
+Settling time ran to the first sample after the heater stopped, so a room that stayed inside the
+  band scored up to one sample interval, usually a minute. It now scores zero when the room is in
+  the band on both sides of the stop.
+
+- **sensors**: Report zero heat output when the measured flow is zero
+  ([`2b5205e`](https://github.com/afewyards/ha-adaptive-climate/commit/2b5205eb1a8846a78107b315c66de6bfff02a18b))
+
+A flow reading of 0 was treated as missing, so the fallback flow rate was used and the heat output
+  sensors showed output while the pump stood still. The fallback now only applies when there is no
+  reading.
+
+
 ## v0.73.1 (2026-12-27)
 
 ### Bug Fixes
