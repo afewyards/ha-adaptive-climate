@@ -1838,6 +1838,11 @@ class TestArmedIntegralDrain:
         i = self._run(self._pid(), [(20.0, 20.0), (20.0, 20.5), (20.6, 20.5)])
         assert i[2] == pytest.approx(self._fast(i[1], -0.1))
 
+    def test_setpoint_drop_below_room_arms_drain(self):
+        i = self._run(self._pid(), [(20.0, 20.0), (20.0, 19.9), (20.1, 19.9)])
+        assert i[1] == pytest.approx(self._fast(i[0], -0.1))
+        assert i[2] == pytest.approx(self._fast(i[1], -0.2))
+
     def test_deep_sag_arms_drain(self):
         i = self._run(self._pid(), [(20.0, 20.0), (19.3, 20.0), (20.1, 20.0)])
         assert i[2] == pytest.approx(self._fast(i[1], -0.1))

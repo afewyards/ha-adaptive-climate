@@ -910,7 +910,7 @@ HEATING_TYPE_EXP_DECAY_TAU = {
 }
 
 # Fast drain of a positive integral above setpoint (decay multiplier + exp decay) only runs while armed.
-# Armed by a setpoint increase or a sag deeper than this many cold_tolerances below setpoint.
+# Armed by a setpoint change or a sag deeper than this many cold_tolerances below setpoint.
 INTEGRAL_DRAIN_ARM_SAG_TOLERANCES = 2.0
 # Disarmed once the room has been above setpoint and is back this far (°C) below it.
 # Not 0.1: sensors report in 0.1 steps and float error puts a 0.1 edge on the wrong side.

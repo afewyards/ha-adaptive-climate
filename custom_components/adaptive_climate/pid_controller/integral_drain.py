@@ -19,7 +19,7 @@ except ImportError:  # tests import pid_controller as a top-level package, with 
 
 
 class IntegralDrainGate:
-    """Armed by a setpoint raise or a deep sag; disarmed after over-and-back or a calm arrival."""
+    """Armed by a setpoint change or a deep sag; disarmed after over-and-back or a calm arrival."""
 
     def __init__(self) -> None:
         self.reset()
@@ -29,11 +29,11 @@ class IntegralDrainGate:
         self._seen_over = False
         self._arrived_at: float | None = None
 
-    def update(self, error: float, setpoint_raised: bool, cold_tolerance: float, now: float) -> None:
+    def update(self, error: float, setpoint_changed: bool, cold_tolerance: float, now: float) -> None:
         # Disarm before the sag check: below 0.075 cold_tolerance every sag that disarms is also a deep sag.
-        if self._seen_over and not setpoint_raised and error >= INTEGRAL_DRAIN_DISARM_BELOW:
+        if self._seen_over and not setpoint_changed and error >= INTEGRAL_DRAIN_DISARM_BELOW:
             self.reset()
-        elif setpoint_raised or error > INTEGRAL_DRAIN_ARM_SAG_TOLERANCES * cold_tolerance:
+        elif setpoint_changed or error > INTEGRAL_DRAIN_ARM_SAG_TOLERANCES * cold_tolerance:
             self.armed, self._seen_over, self._arrived_at = True, False, None
         elif not self.armed:
             return

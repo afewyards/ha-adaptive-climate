@@ -630,8 +630,8 @@ class PID:
             self._dt = 0
 
         # No setpoint compare on the first calc: _last_set_point is still its initial value there.
-        setpoint_raised = self._last_input is not None and set_point > self._last_set_point
-        self._drain_gate.update(self._error, setpoint_raised, self._cold_tolerance, self._input_time)
+        setpoint_changed = self._last_input is not None and set_point != self._last_set_point
+        self._drain_gate.update(self._error, setpoint_changed, self._cold_tolerance, self._input_time)
 
         # Use outdoor temperature directly for external compensation
         # (EMA filtering is handled by the coordinator at house level)
