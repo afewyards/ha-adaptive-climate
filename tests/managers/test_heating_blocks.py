@@ -1,9 +1,9 @@
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 from custom_components.adaptive_climate.managers.heating_blocks import BlockLog, build_heating_blocks
 
-T0 = datetime(2026, 1, 1, 12, tzinfo=UTC)
+T0 = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
 M = timedelta(minutes=1)
 
 
