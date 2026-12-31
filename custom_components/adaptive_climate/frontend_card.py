@@ -14,7 +14,11 @@ from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
-CARD_FILES = ("adaptive-climate-learning-card.js", "adaptive-climate-control-card.js")
+CARD_FILES = (
+    "adaptive-climate-learning-card.js",
+    "adaptive-climate-control-card.js",
+    "adaptive-climate-blocks-card.js",
+)
 _FRONTEND_DIR = Path(__file__).parent / "frontend"
 
 

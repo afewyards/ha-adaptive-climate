@@ -22,6 +22,7 @@
 | `helpers/dew_point.py` | Pure Magnus-Tetens dew point calculation |
 | `sensors/water_temp.py` | Water supply temperature diagnostic sensor |
 | `manifold_config.py` | Manifold / pump flow config validators (plain voluptuous) |
+| `frontend/adaptive-climate-blocks-card.js` | Heating blocks card: valve blocks per zone on one time axis, from `heating_blocks` |
 | `sensors/pump_flow.py` | Pump flow target diagnostic sensor |
 
 ## Managers (`managers/`)
@@ -49,3 +50,4 @@
 | `pump_flow_math.py` | Pure pump-flow helpers: target, round-up, limits, write decision |
 | `zone_timing.py` | Shared period clock per set of zones; decides when a zone's PWM pulse may start |
 | `zone_timing_planner.py` | Pure planner: start offsets for `sequential` and `simultaneous` |
+| `heating_blocks.py` | Recent valve blocks per PWM zone and the `heating_blocks` attribute |

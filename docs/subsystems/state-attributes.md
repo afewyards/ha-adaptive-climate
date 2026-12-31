@@ -60,6 +60,13 @@ Exposed via `extra_state_attributes`. Structure: flat restoration fields + group
             "editable": true        # false with a fixed end time
         }
     },
+    "heating_blocks": {             # PWM zones only (pwm > 0)
+        "period": 2700,
+        "open_until": "2026-12-31T10:42:00+00:00",
+        "next_open_at": "2026-12-31T11:21:00+00:00",
+        "recent": [["2026-12-31T09:12:00+00:00", "2026-12-31T09:20:00+00:00"],
+                   ["2026-12-31T10:36:00+00:00", null]]
+    },
     "debug": {...}                  # only when debug: true
 }
 ```
@@ -114,6 +121,17 @@ Good and poor use the confidence rule. Whether a cycle counts as a recovery (whi
 `last` is why the most recent PID recommendation check gave no change, when there is one since the last restart: `gates_not_passed`, `rate_limited`, `insufficient_data`, `insufficient_usable_data`, `converged`, `no_rules_triggered` or `no_change`.
 
 `ready` does not rule out a block: the seasonal shift check runs only at the auto-tune check itself (it records the shift), so a room shown as `ready` can still be blocked for 7 days at its next cycle.
+
+**`heating_blocks`** (read-only, for the heating blocks card; present for every zone with `pwm > 0`, also while off or without demand, never for `pwm: 0`):
+
+| Key | Meaning |
+|-----|---------|
+| `period` | PWM period in seconds |
+| `open_until` | When the open valve is expected to close; `null` while closed or off |
+| `next_open_at` | When the valve is next due to open; `null` while off, without demand, or for one update after a switch. Can lie in the past while a closed zone waits for its zone-timing slot. For an open valve it is the start of the block after this one |
+| `recent` | Valve blocks `[start, end]` that started within the last three periods, and the open one (end `null`, always last); at most 8, oldest first |
+
+A block runs from the ON command to the OFF command, heating or cooling, so a block cut short by a demand drop, a contact sensor or a mode change ends when the valve closed. Actuation time and transport delay are not added. `recent` lives in memory only and is empty after a restart. Times are wall-clock ISO 8601.
 
 **Learning status states:**
 - `idle` - Learning paused (contact_open, humidity_spike, or learning_grace active)

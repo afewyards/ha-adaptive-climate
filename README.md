@@ -98,6 +98,20 @@ entities:                      # optional, defaults to every Adaptive Climate zo
 
 Rooms with a fixed night setback `end`, or no night setback in YAML, show it read-only. The services behind the card are described in [zone settings](docs/subsystems/zone-settings.md).
 
+## Heating blocks card
+
+A third card shows on one time axis when each room's valve was open, is open and is expected to open next: three PWM periods back, three ahead, "now" in the middle. Past blocks and the current and next block are solid. Later blocks are hatched: they repeat the current output once per period and only say what happens if demand holds, not what is planned. The row on top counts how many rooms are open at once. Each row ends with the room's current output.
+
+```yaml
+type: custom:adaptive-climate-blocks-card
+title: Heating blocks          # optional
+entities:                      # optional, defaults to every Adaptive Climate zone
+  - climate.kitchen
+  - climate.office
+```
+
+Limit `entities` to one manifold's rooms to see how many valves are open on that pump. A room on a modulating valve (`pwm: 0`) shows its output as a level bar and counts as open from now on while its output is above 0. The time axis uses the longest period among the rooms; a room with a shorter period has no history for the oldest part, which is shaded as no data. History is kept in memory, so after a restart the past starts empty. The card reads the `heating_blocks` attribute described in [state attributes](docs/subsystems/state-attributes.md).
+
 ## Quick Start
 
 ### Basic Configuration

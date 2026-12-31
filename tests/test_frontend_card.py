@@ -17,12 +17,12 @@ def _hass(components=("frontend",)):
 
 
 @pytest.mark.asyncio
-async def test_registers_both_cards():
+async def test_registers_all_cards():
     hass = _hass()
     with patch.object(frontend_card, "add_extra_js_url") as add:
         await async_register_card(hass)
-    assert hass.http.async_register_static_paths.await_count == 2
-    assert add.call_count == 2
+    assert hass.http.async_register_static_paths.await_count == 3
+    assert add.call_count == 3
     for call, filename in zip(add.call_args_list, CARD_FILES):
         assert call.args[0] is hass
         assert call.args[1].startswith(card_url(filename) + "?v=")
@@ -33,7 +33,7 @@ async def test_without_frontend_only_serves_files():
     hass = _hass(components=())
     with patch.object(frontend_card, "add_extra_js_url") as add:
         await async_register_card(hass)
-    assert hass.http.async_register_static_paths.await_count == 2
+    assert hass.http.async_register_static_paths.await_count == 3
     add.assert_not_called()
 
 
@@ -49,7 +49,7 @@ async def test_missing_files_log_and_skip(monkeypatch, caplog):
 
 
 @pytest.mark.asyncio
-async def test_one_unreadable_file_still_registers_the_other(monkeypatch, tmp_path, caplog):
+async def test_unreadable_files_still_register_the_readable_one(monkeypatch, tmp_path, caplog):
     (tmp_path / CARD_FILES[1]).write_text("x")
     monkeypatch.setattr(frontend_card, "_FRONTEND_DIR", tmp_path)
     hass = _hass()
@@ -58,7 +58,7 @@ async def test_one_unreadable_file_still_registers_the_other(monkeypatch, tmp_pa
     hass.http.async_register_static_paths.assert_awaited_once()
     add.assert_called_once()
     assert add.call_args.args[1].startswith(card_url(CARD_FILES[1]))
-    assert CARD_FILES[0] in caplog.text
+    assert CARD_FILES[0] in caplog.text and CARD_FILES[2] in caplog.text
 
 
 @pytest.mark.asyncio
