@@ -50,6 +50,7 @@ def _thermostat(pwm, log):
     t = MagicMock()
     t._pwm = pwm
     t._block_log = log
+    t._heater_controller.pwm_controller = None
     return t
 
 
@@ -71,3 +72,34 @@ def _check_off():
     assert result["period"] == 900
     assert result["open_until"] is None and result["next_open_at"] is None
     assert len(result["recent"]) == 1
+
+
+def test_still_open_block_is_kept_however_old():
+    log = BlockLog(900)
+    log.record(True, T0)
+    assert log.recent(T0 + timedelta(hours=5)) == [[T0.isoformat(), None]]
+
+
+def test_times_are_converted_from_monotonic_to_utc():
+    now = T0 + 2 * M
+    pwm = MagicMock()
+    pwm.closes_at = 1000.0 + 300
+    pwm.next_open_at = 1000.0 + 900
+    thermostat = _thermostat(900, BlockLog(900))
+    thermostat._heater_controller.pwm_controller = pwm
+    with (
+        patch("custom_components.adaptive_climate.managers.heating_blocks.dt_util.utcnow", return_value=now),
+        patch("custom_components.adaptive_climate.managers.heating_blocks.time.monotonic", return_value=1000.0),
+    ):
+        result = build_heating_blocks(thermostat)
+    assert result is not None
+    assert result["open_until"] == (now + timedelta(seconds=300)).isoformat()
+    assert result["next_open_at"] == (now + timedelta(seconds=900)).isoformat()
+
+
+def test_no_pwm_controller_gives_no_times():
+    thermostat = _thermostat(900, BlockLog(900))
+    thermostat._heater_controller = None
+    result = build_heating_blocks(thermostat)
+    assert result is not None
+    assert result["open_until"] is None and result["next_open_at"] is None

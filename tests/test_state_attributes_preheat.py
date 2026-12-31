@@ -34,6 +34,7 @@ class TestPreheatStateAttributes:
         thermostat._pid_controller.outdoor_temp_lagged = 5.0
         thermostat._pid_controller.outdoor_temp_lag_tau = 3600.0
         thermostat._heater_controller = MagicMock()
+        thermostat._pwm = 0
         thermostat._heater_controller.heater_cycle_count = 100
         thermostat._heater_controller.cooler_cycle_count = 50
         thermostat._heater_controller.duty_accumulator_seconds = 120.5

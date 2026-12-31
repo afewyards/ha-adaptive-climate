@@ -95,6 +95,13 @@ class ZoneTimingSet:
             return True
         return offset - position <= self._max_early and self._last_valve_closing(zone_id, mode, now)
 
+    def planned_start(self, zone_id: str, mode: str) -> float | None:
+        """When the zone's pulse of this period is planned to start; None without a plan or once it has started."""
+        offset = self._offsets.get(mode, {}).get(zone_id)
+        if offset is None or self._period_start is None or zone_id in self._started:
+            return None
+        return self._period_start + offset
+
     def mark_started(self, zone_id: str, now: float, min_open: float = 0.0) -> None:
         # a start decided before a rollover belongs to the period that has ended
         if now >= self._roll_over(now):

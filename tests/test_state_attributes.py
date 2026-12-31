@@ -343,6 +343,7 @@ class TestDutyAccumulatorAttributes:
         thermostat._pid_controller = MagicMock()
         thermostat._pid_controller.outdoor_temp_lagged = 5.0
         thermostat._heater_controller = MagicMock()
+        thermostat._pwm = 0
         thermostat._heater_controller.heater_cycle_count = 100
         thermostat._heater_controller.cooler_cycle_count = 50
         thermostat._heater_controller.duty_accumulator_seconds = 120.5
@@ -396,6 +397,7 @@ class TestDutyAccumulatorAttributes:
         thermostat._pid_controller = MagicMock()
         thermostat._pid_controller.outdoor_temp_lagged = 5.0
         thermostat._heater_controller = MagicMock()
+        thermostat._pwm = 0
         thermostat._heater_controller.heater_cycle_count = 100
         thermostat._heater_controller.cooler_cycle_count = 50
         thermostat._heater_controller.duty_accumulator_seconds = 120.5
@@ -452,6 +454,7 @@ class TestDutyAccumulatorAttributes:
         thermostat._pid_controller.outdoor_temp_lagged = 5.0
         thermostat._pid_controller.outdoor_temp_lag_tau = 3600.0
         thermostat._heater_controller = MagicMock()
+        thermostat._pwm = 0
         thermostat._heater_controller.heater_cycle_count = 100
         thermostat._heater_controller.cooler_cycle_count = 50
         thermostat._heater_controller.duty_accumulator_seconds = 150.0  # 50% of 300s
@@ -490,6 +493,7 @@ class TestDutyAccumulatorAttributes:
         # learning_grace override.
         thermostat.water_temp_learning_gate_active = False
         thermostat._heater_controller = MagicMock()
+        thermostat._pwm = 0
         thermostat._heater_controller.duty_accumulator_seconds = 300.0
         thermostat._heater_controller.min_open_time = 300.0
 
@@ -511,6 +515,7 @@ class TestDutyAccumulatorAttributes:
         # learning_grace override.
         thermostat.water_temp_learning_gate_active = False
         thermostat._heater_controller = MagicMock()
+        thermostat._pwm = 0
         thermostat._heater_controller.duty_accumulator_seconds = 500.0
         thermostat._heater_controller.min_open_time = 300.0
 
@@ -551,6 +556,7 @@ class TestDutyAccumulatorAttributes:
         # learning_grace override.
         thermostat.water_temp_learning_gate_active = False
         thermostat._heater_controller = MagicMock()
+        thermostat._pwm = 0
         thermostat._heater_controller.duty_accumulator_seconds = 100.0
         thermostat._heater_controller.min_open_time = 0.0
 
@@ -598,6 +604,7 @@ class TestPerModeConvergenceConfidence:
         thermostat._pid_controller.outdoor_temp_lagged = 5.0
         thermostat._pid_controller.outdoor_temp_lag_tau = 3600.0
         thermostat._heater_controller = MagicMock()
+        thermostat._pwm = 0
         thermostat._heater_controller.heater_cycle_count = 100
         thermostat._heater_controller.cooler_cycle_count = 50
         thermostat._heater_controller.duty_accumulator_seconds = 120.5
@@ -661,6 +668,7 @@ class TestPerModeConvergenceConfidence:
         thermostat._pid_controller = MagicMock()
         thermostat._pid_controller.outdoor_temp_lagged = 5.0
         thermostat._heater_controller = MagicMock()
+        thermostat._pwm = 0
         thermostat._heater_controller.heater_cycle_count = 100
         thermostat._heater_controller.cooler_cycle_count = 50
         thermostat._heater_controller.duty_accumulator_seconds = 120.5
@@ -716,6 +724,7 @@ class TestPerModeConvergenceConfidence:
         thermostat._pid_controller.outdoor_temp_lagged = 5.0
         thermostat._pid_controller.outdoor_temp_lag_tau = 3600.0
         thermostat._heater_controller = MagicMock()
+        thermostat._pwm = 0
         thermostat._heater_controller.heater_cycle_count = 100
         thermostat._heater_controller.cooler_cycle_count = 50
         thermostat._heater_controller.duty_accumulator_seconds = 120.5
@@ -784,6 +793,7 @@ class TestPerModeConvergenceConfidence:
         thermostat._pid_controller.outdoor_temp_lagged = 5.0
         thermostat._pid_controller.outdoor_temp_lag_tau = 3600.0
         thermostat._heater_controller = MagicMock()
+        thermostat._pwm = 0
         thermostat._heater_controller.heater_cycle_count = 100
         thermostat._heater_controller.cooler_cycle_count = 50
         thermostat._heater_controller.duty_accumulator_seconds = 120.5
@@ -861,6 +871,7 @@ class TestPerModeConvergenceConfidence:
         thermostat._pid_controller.outdoor_temp_lagged = 5.0
         thermostat._pid_controller.outdoor_temp_lag_tau = 3600.0
         thermostat._heater_controller = MagicMock()
+        thermostat._pwm = 0
         thermostat._heater_controller.heater_cycle_count = 100
         thermostat._heater_controller.cooler_cycle_count = 50
         thermostat._heater_controller.duty_accumulator_seconds = 120.5
@@ -917,6 +928,7 @@ class TestPerModeConvergenceConfidence:
         thermostat._pid_controller.outdoor_temp_lagged = 5.0
         thermostat._pid_controller.outdoor_temp_lag_tau = 3600.0
         thermostat._heater_controller = MagicMock()
+        thermostat._pwm = 0
         thermostat._heater_controller.heater_cycle_count = 100
         thermostat._heater_controller.cooler_cycle_count = 50
         thermostat._heater_controller.duty_accumulator_seconds = 120.5
@@ -982,6 +994,7 @@ class TestPerModeConvergenceConfidence:
         thermostat._pid_controller.outdoor_temp_lagged = 5.0
         thermostat._pid_controller.outdoor_temp_lag_tau = 3600.0
         thermostat._heater_controller = MagicMock()
+        thermostat._pwm = 0
         thermostat._heater_controller.heater_cycle_count = 100
         thermostat._heater_controller.cooler_cycle_count = 50
         thermostat._heater_controller.duty_accumulator_seconds = 120.5
@@ -1554,6 +1567,7 @@ class TestStatusAttributeIntegration:
         thermostat._pid_controller = MagicMock()
         thermostat._pid_controller.outdoor_temp_lagged = 5.0
         thermostat._heater_controller = MagicMock()
+        thermostat._pwm = 0
         thermostat._heater_controller.heater_cycle_count = 10
         thermostat._heater_controller.cooler_cycle_count = 0
         thermostat._heater_controller.duty_accumulator_seconds = 0.0
@@ -1607,6 +1621,7 @@ class TestStatusAttributeIntegration:
         thermostat._pid_controller = MagicMock()
         thermostat._pid_controller.outdoor_temp_lagged = 5.0
         thermostat._heater_controller = MagicMock()
+        thermostat._pwm = 0
         thermostat._heater_controller.heater_cycle_count = 10
         thermostat._heater_controller.cooler_cycle_count = 0
         thermostat._heater_controller.duty_accumulator_seconds = 150.0
@@ -1661,6 +1676,7 @@ class TestStatusAttributeIntegration:
         thermostat._pid_controller = MagicMock()
         thermostat._pid_controller.outdoor_temp_lagged = 5.0
         thermostat._heater_controller = MagicMock()
+        thermostat._pwm = 0
         thermostat._heater_controller.heater_cycle_count = 10
         thermostat._heater_controller.cooler_cycle_count = 0
         thermostat._heater_controller.duty_accumulator_seconds = 0.0
@@ -1726,6 +1742,7 @@ class TestStatusAttributeIntegration:
         thermostat._pid_controller = MagicMock()
         thermostat._pid_controller.outdoor_temp_lagged = 5.0
         thermostat._heater_controller = MagicMock()
+        thermostat._pwm = 0
         thermostat._heater_controller.heater_cycle_count = 10
         thermostat._heater_controller.cooler_cycle_count = 0
         thermostat._heater_controller.duty_accumulator_seconds = 0.0
@@ -1790,6 +1807,7 @@ class TestStatusAttributeIntegration:
             thermostat._pid_controller = MagicMock()
             thermostat._pid_controller.outdoor_temp_lagged = 5.0
             thermostat._heater_controller = MagicMock()
+            thermostat._pwm = 0
             thermostat._heater_controller.heater_cycle_count = 10
             thermostat._heater_controller.cooler_cycle_count = 0
             thermostat._heater_controller.duty_accumulator_seconds = 50.0
@@ -1860,6 +1878,7 @@ class TestStatusAttributeIntegration:
             thermostat._pid_controller = MagicMock()
             thermostat._pid_controller.outdoor_temp_lagged = 5.0
             thermostat._heater_controller = MagicMock()
+            thermostat._pwm = 0
             thermostat._heater_controller.heater_cycle_count = 10
             thermostat._heater_controller.cooler_cycle_count = 0
             thermostat._heater_controller.duty_accumulator_seconds = 0.0
@@ -1927,6 +1946,7 @@ class TestStatusAttributeIntegration:
             thermostat._pid_controller = MagicMock()
             thermostat._pid_controller.outdoor_temp_lagged = 5.0
             thermostat._heater_controller = MagicMock()
+            thermostat._pwm = 0
             thermostat._heater_controller.heater_cycle_count = 10
             thermostat._heater_controller.cooler_cycle_count = 0
             thermostat._heater_controller.duty_accumulator_seconds = 100.0
@@ -1992,6 +2012,7 @@ class TestStatusAttributeIntegration:
         thermostat._pid_controller = MagicMock()
         thermostat._pid_controller.outdoor_temp_lagged = 5.0
         thermostat._heater_controller = MagicMock()
+        thermostat._pwm = 0
         thermostat._heater_controller.heater_cycle_count = 10
         thermostat._heater_controller.cooler_cycle_count = 0
         thermostat._heater_controller.duty_accumulator_seconds = 0.0
@@ -2048,6 +2069,7 @@ class TestStatusAttributeIntegration:
         thermostat._pid_controller = MagicMock()
         thermostat._pid_controller.outdoor_temp_lagged = 5.0
         thermostat._heater_controller = MagicMock()
+        thermostat._pwm = 0
         thermostat._heater_controller.heater_cycle_count = 10
         thermostat._heater_controller.cooler_cycle_count = 0
         thermostat._heater_controller.duty_accumulator_seconds = 0.0
@@ -2102,6 +2124,7 @@ class TestStatusAttributeIntegration:
         thermostat._pid_controller = MagicMock()
         thermostat._pid_controller.outdoor_temp_lagged = 5.0
         thermostat._heater_controller = MagicMock()
+        thermostat._pwm = 0
         thermostat._heater_controller.heater_cycle_count = 10
         thermostat._heater_controller.cooler_cycle_count = 0
         thermostat._heater_controller.duty_accumulator_seconds = 0.0
@@ -2268,6 +2291,7 @@ def test_build_state_attributes_new_structure():
 
     # Heater controller with cycle counts
     thermostat._heater_controller = MagicMock()
+    thermostat._pwm = 0
     thermostat._heater_controller.heater_cycle_count = 42
     thermostat._heater_controller.cooler_cycle_count = 10
 
@@ -2378,6 +2402,7 @@ class TestStateAttributesNoSideEffects:
         thermostat._control_output = 45.0
         thermostat.pid_control_i = 5.0
         thermostat._heater_controller = MagicMock()
+        thermostat._pwm = 0
         thermostat._heater_controller.heater_cycle_count = 10
         thermostat._heater_controller.cooler_cycle_count = 0
         thermostat._heater_controller.duty_accumulator_seconds = 0.0

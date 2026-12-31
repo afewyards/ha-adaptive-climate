@@ -76,6 +76,10 @@ class PWMController:
         self._skip_slot = False
         self._threshold_reached_at: float | None = None
 
+        # monotonic; set by async_pwm_switch for the zone's heating-blocks attribute
+        self.closes_at: float | None = None
+        self.next_open_at: float | None = None
+
     def set_zone_timing(self, zone_set: ZoneTimingSet | None) -> None:
         self._zone_set = zone_set
 
@@ -96,11 +100,14 @@ class PWMController:
         and when the open valve is due to close."""
         if self._zone_set is None:
             return
-        mode = "cool" if hvac_mode == HVACMode.COOL else "heat"  # HEAT_COOL drives the heater
         now = time.monotonic() if now is None else now
-        self._zone_set.report(self._thermostat.entity_id, mode, on_time, now, closes_at)
+        self._zone_set.report(self._thermostat.entity_id, self._mode(hvac_mode), on_time, now, closes_at)
         if started:
             self._mark_started(now)
+
+    @staticmethod
+    def _mode(hvac_mode: HVACMode) -> str:
+        return "cool" if hvac_mode == HVACMode.COOL else "heat"  # HEAT_COOL drives the heater
 
     def _mark_started(self, now: float) -> None:
         """Book the start at ``now``, taken before the turn-on, so a rollover during it cannot move it."""
@@ -328,6 +335,8 @@ class PWMController:
         thermostat_entity_id = self._thermostat.entity_id
 
         time_passed = time.monotonic() - time_changed
+        self.closes_at = None
+        self.next_open_at = None
 
         # Handle no-demand cases - reset accumulator and turn off
         # HEAT mode: positive output = demand, zero/negative = no demand
@@ -474,6 +483,9 @@ class PWMController:
                 self._threshold_reached_at = None
                 self.report_output(hvac_mode, 0.0)
             current_time = time.monotonic()
+            duty_fraction = abs(control_output) / self._difference
+            remaining = max(0.0, self._min_open_time - self._duty_accumulator_seconds)
+            self.next_open_at = now + remaining / duty_fraction if duty_fraction else None
             if self._last_accumulator_calc_time is not None:
                 actual_dt = current_time - self._last_accumulator_calc_time
                 # duty_to_add = actual_dt * (heat_duration / pwm) = actual_dt * duty_fraction
@@ -524,6 +536,8 @@ class PWMController:
         self.report_output(hvac_mode, max(time_to_close, 0.0), closes_at=closes_at)
 
         if is_device_active:
+            self.closes_at = closes_at
+            self.next_open_at = time_changed + self._pwm
             if time_to_close <= time_passed or force_off:
                 _LOGGER.info("%s: ON time passed. Request turning OFF %s", thermostat_entity_id, ", ".join(entities))
                 await heater_controller.async_turn_off(
@@ -549,6 +563,10 @@ class PWMController:
         else:
             due_at = time_changed + time_off
             now = time.monotonic()
+            planned = (
+                self._zone_set.planned_start(thermostat_entity_id, self._mode(hvac_mode)) if self._zone_set else None
+            )
+            self.next_open_at = due_at if planned is None else planned
             # in COOL a lowered setpoint raises demand but sets force_off; with a set it skips the slot like force_on
             setpoint_bypass = force_on or (self._zone_set is not None and hvac_mode == HVACMode.COOL and force_off)
             if setpoint_bypass or self._may_start(

@@ -519,3 +519,76 @@ async def test_second_zone_on_a_real_sequential_set_waits_for_the_first_pulse_le
         assert not await tick("climate.b", 1000.0)
         assert not await tick("climate.b", 1000.0 + 1350 - 120 - 1)
         assert await tick("climate.b", 1000.0 + 1350 - 120)
+
+
+def _controller(thermostat, close_offset=0.0) -> PWMController:
+    return PWMController(
+        thermostat=thermostat,
+        pwm_duration=900,
+        difference=100,
+        min_open_time=0,
+        min_closed_time=0,
+        valve_actuation_time=close_offset * 2,
+    )
+
+
+@pytest.mark.asyncio
+class TestPWMControllerBlockTimes:
+    async def test_open_valve_reports_when_it_closes_and_the_next_period(self, mock_thermostat):
+        import time
+
+        controller = _controller(mock_thermostat, close_offset=10)
+        changed = time.monotonic() - 100
+        await _switch(controller, _heater(active=True), output=100 / 3, time_changed=changed)
+        # on-time 300 + actuation 20, closing command 10 s early
+        assert controller.closes_at == pytest.approx(changed + 310)
+        assert controller.next_open_at == pytest.approx(changed + 900)
+
+    async def test_closed_valve_reports_its_own_timer(self, mock_thermostat):
+        import time
+
+        controller = _controller(mock_thermostat)
+        await _switch(controller, _heater(), output=100 * 300 / 900, time_changed=time.monotonic() - 200)
+        assert controller.closes_at is None
+        assert controller.next_open_at == pytest.approx(time.monotonic() + 400, abs=1)
+
+    async def test_closed_valve_past_due_is_not_clamped(self, mock_thermostat):
+        import time
+
+        controller = _controller(mock_thermostat)
+        controller.set_zone_timing(_zone_set(may_start=False))
+        controller._zone_set.planned_start.return_value = None
+        await _switch(controller, _heater(), output=100 * 300 / 900, time_changed=time.monotonic() - 1000)
+        assert controller.next_open_at < time.monotonic()
+
+    async def test_planned_slot_is_used_until_the_pulse_has_started(self, mock_thermostat):
+        import time
+
+        controller = _controller(mock_thermostat)
+        zone_set = _zone_set(may_start=False)
+        zone_set.planned_start.return_value = 12345.0
+        controller.set_zone_timing(zone_set)
+        await _switch(controller, _heater(), output=100 / 3, time_changed=time.monotonic() - 100)
+        assert controller.next_open_at == 12345.0
+        zone_set.planned_start.return_value = None
+        await _switch(controller, _heater(), output=100 / 3, time_changed=time.monotonic() - 100)
+        assert controller.next_open_at == pytest.approx(time.monotonic() + 500, abs=1)
+
+    async def test_no_demand_clears_both(self, mock_thermostat):
+        import time
+
+        controller = _controller(mock_thermostat)
+        await _switch(controller, _heater(active=True), output=50.0, time_changed=time.monotonic())
+        assert controller.closes_at is not None
+        await _switch(controller, _heater(active=True), output=0.0)
+        assert controller.closes_at is None and controller.next_open_at is None
+
+    async def test_accumulating_output_projects_when_the_threshold_is_reached(self, mock_thermostat):
+        import time
+
+        controller = PWMController(mock_thermostat, 900, 100, 300, 0, 0)
+        controller.set_duty_accumulator(150)  # half way
+        await _switch(controller, _heater(), output=10.0)
+        assert controller.closes_at is None
+        # 150 s to go at 10 % duty
+        assert controller.next_open_at == pytest.approx(time.monotonic() + 1500, abs=1)

@@ -263,3 +263,27 @@ def test_simultaneous_set_starts_nothing_early():
     s.mark_started("b", 0)
     s.report("b", "heat", 900, 2500, closes_at=2600)
     assert not s.may_start("a", 2550, due_at=2700)
+
+
+def test_planned_start_is_the_period_start_plus_the_offset():
+    s = seq()
+    for zid in "abc":
+        s.report(zid, "heat", 900, 0)
+    s.may_start("a", 2700, due_at=2700)
+    assert s.planned_start("c", "heat") == 2700 + 780
+
+
+def test_planned_start_is_none_without_a_plan():
+    s = seq()
+    s.report("a", "heat", 900, 0)
+    assert s.planned_start("a", "heat") is None
+    assert s.planned_start("a", "cool") is None
+
+
+def test_planned_start_is_none_once_the_zone_has_started():
+    s = seq()
+    for zid in "abc":
+        s.report(zid, "heat", 900, 0)
+    s.may_start("a", 2700, due_at=2700)
+    s.mark_started("c", 2700 + 780)
+    assert s.planned_start("c", "heat") is None
