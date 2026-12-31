@@ -1,6 +1,44 @@
 # CHANGELOG
 
 
+## v0.74.0 (2026-12-31)
+
+### Bug Fixes
+
+- **pid**: Drain the integral when the setpoint is lowered
+  ([`9256616`](https://github.com/afewyards/ha-adaptive-climate/commit/9256616290f5c263e5a31e41041f4a3b0df1f479))
+
+A night setback could lower the setpoint below the room temperature while the integral still held
+  the daytime output. Only a setpoint increase armed the fast drain, so the zone kept heating above
+  its target for hours.
+
+Any setpoint change now arms the drain.
+
+- **pid**: Keep the integral when the room only just crosses the setpoint
+  ([`a3fadc4`](https://github.com/afewyards/ha-adaptive-climate/commit/a3fadc404ffc1722d121ddd0e37505b1de8874e9))
+
+On floor zones the integral was drained within minutes of any reading above setpoint, so a 0.1
+  degree crossing during a steady hold threw away the holding output and the room sagged for hours.
+
+The fast drain now only runs after a setpoint increase or a deep sag, and switches off once the room
+  has been above setpoint and come back, or three hours after it arrived. Cooling is unchanged. The
+  untuned-zone safety net follows the same rule and no longer speeds up integral build-up below
+  setpoint.
+
+### Features
+
+- **pid**: Make the proportional term act on the error
+  ([`e13a414`](https://github.com/afewyards/ha-adaptive-climate/commit/e13a4144da9f3f60464f3255affa093f7f923cfc))
+
+The P term was computed from the temperature change since the previous calculation, so it lasted one
+  tick and the integral carried the whole load. It is now Kp times the error. Physics Kp becomes 0.5
+  x Ki x tau and the learned Kp limits are 0.2 to 40.
+
+Zones saved by an older version get their heating Kp reset to the physics value once, keeping Ki and
+  Kd, and their heating cycle history is cleared. The controller now always carries the gains of the
+  current HVAC mode, also after a restart and on a heat/cool switch.
+
+
 ## v0.73.2 (2026-12-27)
 
 ### Bug Fixes
