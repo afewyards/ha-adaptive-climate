@@ -93,8 +93,12 @@ function rowOf(z, ax, nowMs) {
     return row;
   }
   const until = z.hb ? ts(z.hb.open_until) : null;
+  const recent = z.hb && Array.isArray(z.hb.recent) ? z.hb.recent : [];
+  const last = recent[recent.length - 1];
+  // A minimum pulse from the duty accumulator opens the valve without an open_until.
+  const open = until !== null || (Array.isArray(last) && last[1] === null);
   if (z.off) row.say = 'Off';
-  else if (z.output !== null && !demand && until === null) row.say = 'No demand';
+  else if (z.output !== null && !demand && !open) row.say = 'No demand';
   if (!z.hb) {
     if (!row.say) row.level = share(z.output);
     if (row.level > 0) row.proj = [{ start: nowMs, end: ax.end }];
@@ -105,7 +109,8 @@ function rowOf(z, ax, nowMs) {
   if (!z.off) row.proj = projected(z.hb, z.output, row.real, nowMs, ax.end);
   row.nodata = Math.max(0, (nowMs - PERIODS * z.hb.period * 1000 - ax.start) / (ax.end - ax.start));
   const next = ts(z.hb.next_open_at);
-  const parts = [z.off ? 'off' : until !== null ? `open until ${clock(Math.max(until, nowMs))}` : demand ? 'closed' : 'no demand'];
+  const state = until !== null ? `open until ${clock(Math.max(until, nowMs))}` : open ? 'open' : demand ? 'closed' : 'no demand';
+  const parts = [z.off ? 'off' : state];
   if (next !== null && demand) parts.push(`next block ${next <= nowMs ? 'now' : clock(next)}`);
   if (z.output !== null) parts.push(`output ${pct}`);
   row.label = `${z.name}: ${parts.join(', ')}`;

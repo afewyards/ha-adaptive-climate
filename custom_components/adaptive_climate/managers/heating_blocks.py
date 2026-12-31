@@ -20,6 +20,8 @@ class BlockLog:
     def __init__(self, period: float) -> None:
         self._period = period
         self._blocks: deque[list[datetime | None]] = deque(maxlen=MAX_BLOCKS)
+        # Fixed once: the same monotonic time then always gives the same string, so unchanged states are not rewritten.
+        self._epoch = dt_util.utcnow() - timedelta(seconds=time.monotonic())
 
     def record(self, is_open: bool, now: datetime) -> None:
         if is_open and not self.is_open:
@@ -39,6 +41,11 @@ class BlockLog:
             if start and (end is None or start >= cutoff)
         ]
 
+    def wall_clock(self, monotonic_at: float | None) -> str | None:
+        if monotonic_at is None:
+            return None
+        return (self._epoch + timedelta(seconds=monotonic_at)).replace(microsecond=0).isoformat()
+
 
 def build_heating_blocks(thermostat: SmartThermostat) -> dict[str, Any] | None:
     log: BlockLog | None = thermostat._block_log
@@ -48,20 +55,18 @@ def build_heating_blocks(thermostat: SmartThermostat) -> dict[str, Any] | None:
     open_until = next_open_at = None
     pwm = thermostat._heater_controller.pwm_controller if thermostat._heater_controller else None
     if pwm and thermostat.hvac_mode != "off":
+        mono = time.monotonic()
         open_until = pwm.closes_at if log.is_open else None
         next_open_at = pwm.next_open_at
         # an open valve's next_open_at before its close is the due time from before the switch
-        if log.is_open and next_open_at is not None and next_open_at < max(open_until or 0.0, time.monotonic()):
+        if log.is_open and next_open_at is not None and next_open_at < max(open_until or 0.0, mono):
+            next_open_at = None
+        # a tiny output puts the due time out of datetime range (or NaN); the card draws no further than this
+        if next_open_at is not None and not next_open_at <= mono + KEEP_PERIODS * thermostat._pwm:
             next_open_at = None
     return {
         "period": int(thermostat._pwm),
-        "open_until": _wall_clock(open_until, now),
-        "next_open_at": _wall_clock(next_open_at, now),
+        "open_until": log.wall_clock(open_until),
+        "next_open_at": log.wall_clock(next_open_at),
         "recent": log.recent(now),
     }
-
-
-def _wall_clock(monotonic_at: float | None, now: datetime) -> str | None:
-    if monotonic_at is None:
-        return None
-    return (now + timedelta(seconds=monotonic_at - time.monotonic())).isoformat()
