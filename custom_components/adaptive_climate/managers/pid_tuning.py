@@ -416,6 +416,10 @@ class PIDTuningManager:
                 f"(history has {len(history)} entr{'y' if len(history) == 1 else 'ies'})"
             )
 
+        if history[-1].get("reason") == PIDChangeReason.KP_MIGRATION_UNDO.value:
+            # The entry before it holds the far larger Kp that 0.74.0 set
+            raise HomeAssistantError(f"{self._state.entity_id}: The Kp put back after 0.74.0 cannot be rolled back")
+
         previous = history[-2]  # [-1] is current, [-2] is previous
 
         _LOGGER.warning(

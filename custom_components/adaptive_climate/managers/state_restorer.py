@@ -5,7 +5,10 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+from homeassistant.components.climate import HVACMode
+
 from ..const import PIDChangeReason
+from .pid_tuning import calculate_physics_gains
 
 if TYPE_CHECKING:
     from homeassistant.core import State
@@ -176,6 +179,11 @@ class StateRestorer:
             # - Migrating old history format
             thermostat._gains_manager.restore_from_state(old_state)
 
+            # Only 0.74.0 saved `proportional`. It had reset the heating Kp for a P term on the error,
+            # which is far too large for this P term. No other version saves it, so this runs once.
+            if "proportional" in old_state.attributes:
+                self._undo_kp_migration(old_state)
+
             # Ensure initial physics gains are recorded if history is empty
             # This handles fresh starts where no saved state exists
             thermostat._gains_manager.ensure_initial_history_recorded()
@@ -244,6 +252,36 @@ class StateRestorer:
 
         # Note: PID history restoration is now handled by gains_manager.restore_from_state()
         # called earlier in this method (line 150)
+
+    def _undo_kp_migration(self, old_state: State) -> None:
+        """Put the heating Kp back to what it was before 0.74.0 reset it, or to physics when that is not known."""
+        thermostat = self._thermostat
+        history = old_state.attributes.get("pid_history")
+        heating = history.get("heating") or [] if isinstance(history, dict) else []
+        resets = [n for n, entry in enumerate(heating) if entry.get("reason") == "kp_migration"]
+        new_kp = heating[resets[-1] - 1].get("kp") if resets and resets[-1] > 0 else None
+        if new_kp is None:
+            try:
+                physics = calculate_physics_gains(thermostat)
+            except ValueError:
+                physics = None
+            if physics is None:
+                if not resets:  # 0.74.0 left the Kp of a zone without a room size alone
+                    return
+                _LOGGER.warning(
+                    "%s: Kp was set by 0.74.0 and cannot be put back without a room size; reset the PID to physics",
+                    thermostat.entity_id,
+                )
+                return
+            new_kp = physics[1]
+        old_kp = thermostat._gains_manager.get_gains(HVACMode.HEAT).kp
+        thermostat._gains_manager.set_gains(PIDChangeReason.KP_MIGRATION_UNDO, kp=new_kp, mode=HVACMode.HEAT)
+        # Cycles recorded with the 0.74.0 Kp say nothing about this loop
+        coordinator = thermostat._coordinator
+        learner = coordinator.get_adaptive_learner(thermostat.entity_id) if coordinator else None
+        if learner:
+            learner.clear_history(HVACMode.HEAT)
+        _LOGGER.info("%s: Kp from 0.74.0 put back: %.4f -> %.4f (Ki and Kd kept)", thermostat.entity_id, old_kp, new_kp)
 
     def _ensure_initial_gains_recorded(self) -> None:
         """Ensure initial physics-calculated gains are recorded to history.

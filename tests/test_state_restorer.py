@@ -572,3 +572,106 @@ class TestIntegralClampOnRestore:
             external=mock_thermostat._pid_controller._external,
             feedforward=mock_thermostat._pid_controller._feedforward,
         )
+
+
+class TestKpMigrationUndo:
+    """A state saved by 0.74.0 carries `proportional` and a Kp sized for a P term on the error."""
+
+    PHYSICS = (4.0, 0.3, 1.9, 2.5)
+
+    @pytest.fixture(autouse=True)
+    def _physics(self, monkeypatch):
+        from custom_components.adaptive_climate.managers import state_restorer as module
+
+        monkeypatch.setattr(module, "calculate_physics_gains", lambda _state: self.PHYSICS)
+
+    def _gains_manager(self, mock_thermostat):
+        from custom_components.adaptive_climate.const import PIDGains
+        from custom_components.adaptive_climate.managers import pid_gains_manager as gm
+        from custom_components.adaptive_climate.pid_controller import PID
+
+        mock_thermostat._hvac_mode = gm.HVACMode.HEAT
+        pid = PID(kp=0.3, ki=1.9, kd=2.5, out_min=0, out_max=100)
+        mock_thermostat._pid_controller = pid
+        mock_thermostat._gains_manager = gm.PIDGainsManager(
+            pid, PIDGains(kp=0.3, ki=1.9, kd=2.5, ke=0.0), get_hvac_mode=lambda: mock_thermostat._hvac_mode
+        )
+        return mock_thermostat._gains_manager
+
+    @staticmethod
+    def _entry(kp, reason):
+        return {"timestamp": "2026-11-01T10:00:00", "kp": kp, "ki": 2.85, "kd": 2.2, "ke": 0.4, "reason": reason}
+
+    def _state(self, heating, **extra):
+        state = MagicMock()
+        state.state = "heat"
+        state.attributes = {
+            "temperature": 21.0,
+            "integral": 35.0,
+            "pid_history": {"heating": heating, "cooling": []},
+            **extra,
+        }
+        return state
+
+    def test_puts_back_the_kp_from_before_the_reset(self, state_restorer, mock_thermostat):
+        learner = MagicMock()
+        mock_thermostat._coordinator.get_adaptive_learner.return_value = learner
+        gains_manager = self._gains_manager(mock_thermostat)
+        heating = [
+            self._entry(0.36, "auto_apply"),
+            self._entry(3.8, "kp_migration"),
+            self._entry(3.8, "ke_physics_enable"),
+        ]
+
+        state_restorer.restore(self._state(heating, proportional=1.2))
+
+        gains = gains_manager.get_gains()
+        assert (gains.kp, gains.ki, gains.kd) == (0.36, 2.85, 2.2)
+        assert gains_manager.get_history()[-1]["reason"] == "kp_migration_undo"
+        assert mock_thermostat._pid_controller.integral == pytest.approx(35.0)
+        learner.clear_history.assert_called_once()
+
+    @pytest.mark.parametrize("heating_reasons", [["kp_migration"], ["physics_init"]])
+    def test_falls_back_to_physics_without_an_earlier_kp(self, state_restorer, mock_thermostat, heating_reasons):
+        gains_manager = self._gains_manager(mock_thermostat)
+
+        state_restorer.restore(self._state([self._entry(3.8, r) for r in heating_reasons], proportional=0.0))
+
+        assert gains_manager.get_gains().kp == 0.3
+
+    def test_leaves_states_from_other_versions_alone(self, state_restorer, mock_thermostat):
+        learner = MagicMock()
+        mock_thermostat._coordinator.get_adaptive_learner.return_value = learner
+        gains_manager = self._gains_manager(mock_thermostat)
+
+        state_restorer.restore(self._state([self._entry(0.36, "auto_apply")]))
+
+        assert gains_manager.get_gains().kp == 0.36
+        assert "kp_migration_undo" not in [e["reason"] for e in gains_manager.get_history()]
+        learner.clear_history.assert_not_called()
+
+    def test_keeps_kp_and_warns_without_history_or_room_size(
+        self, state_restorer, mock_thermostat, monkeypatch, caplog
+    ):
+        from custom_components.adaptive_climate.managers import state_restorer as module
+
+        monkeypatch.setattr(module, "calculate_physics_gains", lambda _state: None)
+        gains_manager = self._gains_manager(mock_thermostat)
+
+        state_restorer.restore(self._state([self._entry(3.8, "kp_migration")], proportional=0.0))
+
+        assert gains_manager.get_gains().kp == 3.8
+        assert "cannot be put back" in caplog.text
+
+    def test_is_silent_for_a_zone_without_room_size_that_was_never_reset(
+        self, state_restorer, mock_thermostat, monkeypatch, caplog
+    ):
+        from custom_components.adaptive_climate.managers import state_restorer as module
+
+        monkeypatch.setattr(module, "calculate_physics_gains", lambda _state: None)
+        gains_manager = self._gains_manager(mock_thermostat)
+
+        state_restorer.restore(self._state([self._entry(0.36, "auto_apply")], proportional=0.0))
+
+        assert gains_manager.get_gains().kp == 0.36
+        assert "cannot be put back" not in caplog.text

@@ -195,6 +195,30 @@ class TestPIDGainsManagerModeSpecificGains:
 # =============================================================================
 
 
+class TestControllerFollowsCurrentMode:
+    """The controller always carries the gains the current mode reports."""
+
+    def test_heating_change_reaches_controller_in_cool_mode_without_cooling_gains(
+        self, mock_pid_controller, initial_heating_gains
+    ):
+        manager = PIDGainsManager(mock_pid_controller, initial_heating_gains, get_hvac_mode=lambda: HVACMode.COOL)
+
+        manager.set_gains(PIDChangeReason.RESTORE, ki=5.0, mode=HVACMode.HEAT)
+
+        assert mock_pid_controller.set_pid_param.call_args.kwargs["ki"] == 5.0
+
+    def test_cooling_change_leaves_heating_gains_on_controller_in_heat_mode(
+        self, mock_pid_controller, initial_heating_gains, initial_cooling_gains
+    ):
+        manager = PIDGainsManager(
+            mock_pid_controller, initial_heating_gains, initial_cooling_gains, get_hvac_mode=lambda: HVACMode.HEAT
+        )
+
+        manager.set_gains(PIDChangeReason.RESTORE, ki=9.0, mode=HVACMode.COOL)
+
+        assert mock_pid_controller.set_pid_param.call_args.kwargs["ki"] == initial_heating_gains.ki
+
+
 class TestPIDGainsManagerPartialUpdates:
     """Tests for partial PID gain updates."""
 

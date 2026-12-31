@@ -119,6 +119,7 @@ class PIDChangeReason(StrEnum):
     SETPOINT_BOOST = "setpoint_boost"  # Integral boost/decay from setpoint change
     HUMIDITY_DECAY = "humidity_decay"  # Integral decay during humidity pause
     MODE_SWITCH = "mode_switch"  # Integral reset on HVAC mode switch
+    KP_MIGRATION_UNDO = "kp_migration_undo"  # One-time Kp restore for a state saved by 0.74.0
 
 
 # Mapping of PID change reasons to their initiating actor
@@ -138,6 +139,7 @@ REASON_TO_ACTOR: dict[PIDChangeReason, PIDChangeActor] = {
     PIDChangeReason.SETPOINT_BOOST: PIDChangeActor.USER,
     PIDChangeReason.HUMIDITY_DECAY: PIDChangeActor.SYSTEM,
     PIDChangeReason.MODE_SWITCH: PIDChangeActor.USER,
+    PIDChangeReason.KP_MIGRATION_UNDO: PIDChangeActor.SYSTEM,
 }
 
 DEFAULT_NAME = "Adaptive Climate"
