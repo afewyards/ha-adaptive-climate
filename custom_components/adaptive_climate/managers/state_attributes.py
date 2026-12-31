@@ -9,6 +9,7 @@ if TYPE_CHECKING:
 
 from homeassistant.util import dt as dt_util
 
+from .heating_blocks import build_heating_blocks
 from .learning_profile import build_learning_diagnosis, build_learning_profile
 from .pid_tuning import calculate_physics_gains
 from .settings_attributes import build_settings_attributes
@@ -98,6 +99,8 @@ def build_state_attributes(thermostat: SmartThermostat) -> dict[str, Any]:
 
     # Consolidated status attribute (using new structure from StatusManager)
     attrs["status"] = _build_status_attribute(thermostat)
+    if (blocks := build_heating_blocks(thermostat)) is not None:
+        attrs["heating_blocks"] = blocks
 
     # Learning object (grouped: status, confidence, pid_history)
     _add_learning_object(thermostat, attrs)

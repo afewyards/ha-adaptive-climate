@@ -24,6 +24,7 @@ from .managers import (
     TemperatureManager,
     CycleTrackerManager,
 )
+from .managers.heating_blocks import BlockLog
 from .managers.learning_gate import LearningGateManager
 from .managers.events import (
     CycleEventDispatcher,
@@ -76,6 +77,8 @@ async def async_setup_managers(thermostat: AdaptiveThermostat) -> None:
     # Subscribe to heating events for manifold transport delay
     thermostat._cycle_dispatcher.subscribe(CycleEventType.HEATING_STARTED, thermostat._on_heating_started_event)
     thermostat._cycle_dispatcher.subscribe(CycleEventType.HEATING_ENDED, thermostat._on_heating_ended_event)
+
+    thermostat._block_log = BlockLog(thermostat._pwm) if thermostat._pwm else None
 
     # Initialize heater controller now that hass is available
     thermostat._heater_controller = HeaterController(

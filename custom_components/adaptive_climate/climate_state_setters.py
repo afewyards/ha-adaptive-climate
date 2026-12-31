@@ -54,6 +54,8 @@ class ClimateStateSettersMixin:
     def _set_is_heating(self, value: bool) -> None:
         """Set the heating state flag."""
         self._is_heating = value
+        if self._block_log is not None:
+            self._block_log.record(value, dt_util.utcnow())
 
     def _set_last_heat_cycle_time(self, value: float) -> None:
         """Set the last heat cycle time."""

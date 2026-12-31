@@ -57,6 +57,7 @@ from .managers import (
     TemperatureManager,
     CycleTrackerManager,
 )
+from .managers.heating_blocks import BlockLog
 from .managers.learning_gate import LearningGateManager
 from .managers.pid_gains_manager import PIDGainsManager
 from .managers.events import (
@@ -419,6 +420,7 @@ class AdaptiveThermostat(
         self._heating_rate_cycle_unsub = None  # Heating rate session lifecycle unsub handle
 
         self._pwm = config.pwm.seconds
+        self._block_log: BlockLog | None = None
         self._valve_actuation_time = config.valve_actuation_time
         self._p = self._i = self._d = self._e = self._dt = 0
         self._control_output = self._output_min
