@@ -351,20 +351,20 @@ class TestOvershootRuleKdIncrease:
                 )
             )
 
-        # Starting PID: Kp=10, Ki=2.0, Kd=2.0 (valid within PID_LIMITS kd_max=5.0)
-        result = learner.calculate_pid_adjustment(10.0, 2.0, 2.0)
+        # Starting PID: Kp=100, Ki=2.0, Kd=2.0 (valid within PID_LIMITS kd_max=5.0)
+        result = learner.calculate_pid_adjustment(100.0, 2.0, 2.0)
 
         assert result is not None
 
         # New behavior:
-        # - Kp should stay at ~10.0 (no reduction for moderate overshoot)
+        # - Kp should stay at ~100.0 (no reduction for moderate overshoot)
         # - Kd should increase significantly (20% increase * 2.0 learning rate = 40% increase)
         #   From 2.0 → ~2.8
         #
-        # Old behavior would have reduced Kp to 9.5 and left Kd unchanged
+        # Old behavior would have reduced Kp to 95.0 and left Kd unchanged
 
         # Allow some tolerance for learning rate scaling
-        assert result["kp"] >= 9.5, "Kp should not be reduced significantly for moderate overshoot"
+        assert result["kp"] >= 95.0, "Kp should not be reduced significantly for moderate overshoot"
         assert result["kd"] >= 2.3, "Kd should increase to handle overshoot"
 
         # The new approach focuses on Kd for moderate overshoot

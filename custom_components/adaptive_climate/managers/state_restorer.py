@@ -5,10 +5,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from homeassistant.components.climate import HVACMode
-
 from ..const import PIDChangeReason
-from .pid_tuning import calculate_physics_gains
 
 if TYPE_CHECKING:
     from homeassistant.core import State
@@ -179,11 +176,6 @@ class StateRestorer:
             # - Migrating old history format
             thermostat._gains_manager.restore_from_state(old_state)
 
-            # A state saved without `proportional` predates P on the error; its Kp was sized for a one-tick
-            # P pulse and is far too small now. Every state saved since carries the attribute, so this runs once.
-            if "proportional" not in old_state.attributes:
-                self._reset_kp_to_physics()
-
             # Ensure initial physics gains are recorded if history is empty
             # This handles fresh starts where no saved state exists
             thermostat._gains_manager.ensure_initial_history_recorded()
@@ -252,32 +244,6 @@ class StateRestorer:
 
         # Note: PID history restoration is now handled by gains_manager.restore_from_state()
         # called earlier in this method (line 150)
-
-    def _reset_kp_to_physics(self) -> None:
-        """Set the heating Kp to the physics value, keeping Ki and Kd."""
-        thermostat = self._thermostat
-        try:
-            physics = calculate_physics_gains(thermostat)
-        except ValueError:
-            physics = None
-        if physics is None:
-            return
-        new_kp = physics[1]
-        old_kp = thermostat._gains_manager.get_gains(HVACMode.HEAT).kp
-        if new_kp == old_kp:
-            return
-        thermostat._gains_manager.set_gains(PIDChangeReason.KP_MIGRATION, kp=new_kp, mode=HVACMode.HEAT)
-        # Cycles recorded with the old Kp say nothing about the new loop
-        coordinator = thermostat._coordinator
-        learner = coordinator.get_adaptive_learner(thermostat.entity_id) if coordinator else None
-        if learner:
-            learner.clear_history(HVACMode.HEAT)
-        _LOGGER.info(
-            "%s: P now acts on the error, Kp reset to physics: %.4f -> %.4f (Ki and Kd kept)",
-            thermostat.entity_id,
-            old_kp,
-            new_kp,
-        )
 
     def _ensure_initial_gains_recorded(self) -> None:
         """Ensure initial physics-calculated gains are recorded to history.

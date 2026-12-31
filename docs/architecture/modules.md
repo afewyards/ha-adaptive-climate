@@ -8,7 +8,7 @@
 | `climate_setup.py` | Platform schema, setup, PWM validation |
 | `climate_init.py` | Manager initialization factory |
 | `coordinator.py` | Zone registry, CentralController, ModeSync, thermal groups, shared outdoor temp EMA |
-| `pid_controller/__init__.py` | PID with P (on error), I, D (on measurement), E (outdoor), F (feedforward) terms (see `docs/subsystems/pid-control.md`) |
+| `pid_controller/__init__.py` | PID with P, I, D, E (outdoor), F (feedforward) terms |
 | `adaptive/learning.py` | Cycle analysis, rule-based PID adjustments |
 | `adaptive/validation.py` | ValidationManager for auto-apply safety checks |
 | `adaptive/confidence.py` | ConfidenceTracker for convergence confidence |

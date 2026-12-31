@@ -49,6 +49,8 @@ class TestFullPIDFeedbackLoop:
         # =============================
 
         # 1. Calculate initial PID output - should be positive (need heating)
+        # Note: P-on-M returns 0 on first call (no previous measurement)
+        # Need to call twice to get meaningful output
         initial_error = t.target_temp - t.current_temp  # 2.0°C
         t.pid.calc(
             input_val=t.current_temp,

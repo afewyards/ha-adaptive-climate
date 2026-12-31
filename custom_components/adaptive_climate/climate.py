@@ -1150,12 +1150,9 @@ class AdaptiveThermostat(
             self._previous_temp_time = None
             if self._pid_controller is not None:  # pyright: ignore[reportUnnecessaryComparison]
                 self._pid_controller.clear_samples()
-                self._p = 0.0
         if self._pid_controller:
             self._pid_controller.out_max = self._max_out
             self._pid_controller.out_min = self._min_out
-        if self._gains_manager is not None:
-            self._gains_manager.sync_to_controller()
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         """Set new target hvac mode."""
@@ -1206,7 +1203,6 @@ class AdaptiveThermostat(
                 self._previous_temp_time = None
                 if self._pid_controller is not None:  # pyright: ignore[reportUnnecessaryComparison]
                     self._pid_controller.clear_samples()
-                    self._p = 0.0
                 # Reset PID calc timing to avoid stale dt when turned back on
                 if self._control_output_manager is not None:
                     self._control_output_manager.reset_calc_timing()
@@ -1217,8 +1213,6 @@ class AdaptiveThermostat(
             if self._pid_controller:
                 self._pid_controller.out_max = self._max_out
                 self._pid_controller.out_min = self._min_out
-            if self._gains_manager is not None:
-                self._gains_manager.sync_to_controller()
 
             pwm_controller = self._heater_controller.pwm_controller if self._heater_controller else None
             if pwm_controller and old_mode == HVACMode.OFF and hvac_mode != HVACMode.OFF:

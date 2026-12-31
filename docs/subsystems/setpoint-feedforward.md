@@ -1,6 +1,6 @@
 # Setpoint Feedforward
 
-Detects manual setpoint changes and applies integral boost/decay to accelerate PID response. It stacks with the P step (`Kp × Δsetpoint`, see pid-control) that every setpoint change gets: +2 °C on a floor zone at Kp 3.8 gives about +8 % from P and up to +15 % from the boost. Night setback changes get the P step only.
+Detects setpoint changes and applies integral boost/decay to accelerate PID response. P-on-M eliminates setpoint kicks but causes sluggish response - this compensates by pre-loading the integral term.
 
 **Configuration (entity-level):**
 ```yaml

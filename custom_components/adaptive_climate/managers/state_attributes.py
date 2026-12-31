@@ -58,8 +58,6 @@ def build_state_attributes(thermostat: SmartThermostat) -> dict[str, Any]:
         ),
         "cycle_count": build_cycle_count(heater_count, cooler_count, is_demand_switch),
         "integral": thermostat.pid_control_i,
-        # Output only; its presence in a restored state also tells the restorer the Kp migration is done
-        "proportional": thermostat.pid_control_p,
         # Cycle tracking state — persisted so that a mid-cycle restart doesn't emit
         # a spurious CYCLE_STARTED and wipe CycleTrackerManager's in-progress timestamps.
         "_cycle_active": thermostat._heater_controller.cycle_active if thermostat._heater_controller else False,

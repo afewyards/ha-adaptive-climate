@@ -559,12 +559,12 @@ class TestRuleConflicts:
             )
 
         # Start with Kd = 2.0 (within valid range of 0-5.0)
-        result = learner.calculate_pid_adjustment(10.0, 1.0, 2.0)
+        result = learner.calculate_pid_adjustment(100.0, 1.0, 2.0)
 
         # New behavior: moderate overshoot increases Kd, slow response increases Kp
         # No conflict since they adjust different parameters
         assert result is not None
-        assert result["kp"] >= 10.0, "Kp should increase or stay same (slow response rule)"
+        assert result["kp"] >= 100.0, "Kp should increase or stay same (slow response rule)"
         assert result["kd"] > 2.0, "Kd should increase (moderate overshoot rule)"
 
     def test_oscillation_vs_slow_response_conflict(self):
@@ -774,11 +774,11 @@ class TestConvergenceDetection:
                 )
             )
 
-        result = learner.calculate_pid_adjustment(10.0, 1.0, 10.0)
+        result = learner.calculate_pid_adjustment(100.0, 1.0, 10.0)
 
         # Not converged - slow response rule should trigger
         assert result is not None
-        assert result["kp"] > 10.0  # Slow response increases Kp
+        assert result["kp"] > 100.0  # Slow response increases Kp
 
     def test_partial_convergence_not_detected(self):
         """Test that partial convergence (some metrics good) doesn't trigger convergence."""
@@ -2142,8 +2142,8 @@ def test_pid_limits():
     assert PID_LIMITS["ke_max"] == 2.0, f"ke_max should be 2.0, got {PID_LIMITS['ke_max']}"
 
     # Verify existing limits (note: ki_max, kd_max, and ke_max changed in v0.7.0 and v0.7.1)
-    assert PID_LIMITS["kp_min"] == 0.2
-    assert PID_LIMITS["kp_max"] == 40.0
+    assert PID_LIMITS["kp_min"] == 0.01
+    assert PID_LIMITS["kp_max"] == 500.0
     assert PID_LIMITS["ki_min"] == 0.0
     assert PID_LIMITS["ki_max"] == 1000.0  # Increased from 100.0 in v0.7.0 (issue 1.4)
     assert PID_LIMITS["kd_min"] == 0.0

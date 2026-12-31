@@ -5,7 +5,7 @@ Centralized manager for all PID gain mutations (kp/ki/kd/ke). Single entry point
 **Responsibilities:**
 - Owns `_heating_gains` and `_cooling_gains` PIDGains objects
 - Auto-records all changes to `pid_history` with timestamp, reason, actor
-- Keeps the current HVAC mode's gains on the PIDController, after every change and on a mode switch (changes to the other mode's gains are stored, not applied)
+- Syncs gains to PIDController
 - Handles state restoration with backward compatibility
 
 **Interface:**
@@ -37,7 +37,6 @@ history = gains_manager.get_history(HVACMode.HEAT)
 | `UNDERSHOOT_BOOST` | learning | Ki boost for undershoot (real-time or cycle-based) |
 | `SERVICE_CALL` | user | Manual set via service |
 | `RESTORE` | system | State restoration |
-| `KP_MIGRATION` | system | One-time Kp reset to physics for a state saved before P acted on the error |
 
 **History Format:**
 ```python
