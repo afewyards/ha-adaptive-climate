@@ -7,7 +7,6 @@ from collections import deque
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.components.climate.const import HVACMode
 from homeassistant.util import dt as dt_util
 
 if TYPE_CHECKING:
@@ -48,7 +47,7 @@ def build_heating_blocks(thermostat: SmartThermostat) -> dict[str, Any] | None:
     now = dt_util.utcnow()
     open_until = next_open_at = None
     pwm = thermostat._heater_controller.pwm_controller if thermostat._heater_controller else None
-    if pwm and thermostat.hvac_mode != HVACMode.OFF:
+    if pwm and thermostat.hvac_mode != "off":
         open_until = pwm.closes_at if log.is_open else None
         next_open_at = pwm.next_open_at
         # an open valve's next_open_at before its close is the due time from before the switch

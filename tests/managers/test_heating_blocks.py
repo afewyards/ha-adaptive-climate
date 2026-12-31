@@ -1,5 +1,4 @@
 from datetime import datetime, timedelta, timezone
-from homeassistant.components.climate import HVACMode
 from unittest.mock import MagicMock, patch
 
 from custom_components.adaptive_climate.managers.heating_blocks import BlockLog, build_heating_blocks
@@ -52,7 +51,7 @@ def _thermostat(pwm, log):
     t._pwm = pwm
     t._block_log = log
     t._heater_controller.pwm_controller = None
-    t.hvac_mode = HVACMode.HEAT
+    t.hvac_mode = "heat"
     return t
 
 
@@ -109,7 +108,7 @@ def test_no_pwm_controller_gives_no_times():
     assert result["open_until"] is None and result["next_open_at"] is None
 
 
-def _times(is_open, closes_at, next_open_at, hvac_mode=HVACMode.HEAT):
+def _times(is_open, closes_at, next_open_at, hvac_mode="heat"):
     log = BlockLog(900)
     if is_open:
         log.record(True, T0)
@@ -137,7 +136,7 @@ def test_closed_valve_has_no_open_until():
 
 
 def test_off_zone_has_no_times():
-    assert _times(True, 1300.0, 1900.0, HVACMode.OFF) == (None, None)
+    assert _times(True, 1300.0, 1900.0, "off") == (None, None)
 
 
 def test_open_valve_with_stale_due_time_has_no_next_open():
