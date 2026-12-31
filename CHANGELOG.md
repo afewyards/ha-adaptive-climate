@@ -1,6 +1,36 @@
 # CHANGELOG
 
 
+## v0.75.0 (2026-12-31)
+
+### Bug Fixes
+
+- **blocks**: Compare the HVAC mode as a string
+  ([`c227446`](https://github.com/afewyards/ha-adaptive-climate/commit/c227446765978ee32a76359ebdde870a65352ff3))
+
+- **blocks**: Keep block times stable between state writes
+  ([`8395c85`](https://github.com/afewyards/ha-adaptive-climate/commit/8395c851771a45afafe72230327dee39008a6695))
+
+- **blocks**: Report no block times for a closed or switched-off zone
+  ([`c978760`](https://github.com/afewyards/ha-adaptive-climate/commit/c978760baff324b18f76370cb47e2d6188377910))
+
+### Features
+
+- **blocks**: Add the heating blocks card
+  ([`0da5f37`](https://github.com/afewyards/ha-adaptive-climate/commit/0da5f37a1ce1108d46107163c3ce5e2ae8353a8c))
+
+- **blocks**: Expose when a zone's valve closes and next opens
+  ([`e2b5fcc`](https://github.com/afewyards/ha-adaptive-climate/commit/e2b5fcceda7516bf2c983a00d24530bded2d55b1))
+
+- **blocks**: Record recent valve blocks per zone
+  ([`1be6f94`](https://github.com/afewyards/ha-adaptive-climate/commit/1be6f94673b1dc6c151a857ad3f2c03718bba8c1))
+
+### Testing
+
+- **blocks**: Build test times with timezone.utc
+  ([`51b05f5`](https://github.com/afewyards/ha-adaptive-climate/commit/51b05f5c1ae10135e36cc558fbc457304244d60e))
+
+
 ## v0.74.1 (2026-12-31)
 
 ### Bug Fixes
