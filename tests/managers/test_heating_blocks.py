@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from homeassistant.components.climate import HVACMode
 from unittest.mock import MagicMock, patch
 
 from custom_components.adaptive_climate.managers.heating_blocks import BlockLog, build_heating_blocks
@@ -51,6 +52,7 @@ def _thermostat(pwm, log):
     t._pwm = pwm
     t._block_log = log
     t._heater_controller.pwm_controller = None
+    t.hvac_mode = HVACMode.HEAT
     return t
 
 
@@ -85,7 +87,9 @@ def test_times_are_converted_from_monotonic_to_utc():
     pwm = MagicMock()
     pwm.closes_at = 1000.0 + 300
     pwm.next_open_at = 1000.0 + 900
-    thermostat = _thermostat(900, BlockLog(900))
+    log = BlockLog(900)
+    log.record(True, T0)
+    thermostat = _thermostat(900, log)
     thermostat._heater_controller.pwm_controller = pwm
     with (
         patch("custom_components.adaptive_climate.managers.heating_blocks.dt_util.utcnow", return_value=now),
@@ -103,3 +107,47 @@ def test_no_pwm_controller_gives_no_times():
     result = build_heating_blocks(thermostat)
     assert result is not None
     assert result["open_until"] is None and result["next_open_at"] is None
+
+
+def _times(is_open, closes_at, next_open_at, hvac_mode=HVACMode.HEAT):
+    log = BlockLog(900)
+    if is_open:
+        log.record(True, T0)
+    pwm = MagicMock()
+    pwm.closes_at = closes_at
+    pwm.next_open_at = next_open_at
+    thermostat = _thermostat(900, log)
+    thermostat._heater_controller.pwm_controller = pwm
+    thermostat.hvac_mode = hvac_mode
+    with (
+        patch("custom_components.adaptive_climate.managers.heating_blocks.dt_util.utcnow", return_value=T0),
+        patch("custom_components.adaptive_climate.managers.heating_blocks.time.monotonic", return_value=1000.0),
+    ):
+        result = build_heating_blocks(thermostat)
+    assert result is not None
+    return result["open_until"], result["next_open_at"]
+
+
+def _at(seconds):
+    return (T0 + timedelta(seconds=seconds)).isoformat()
+
+
+def test_closed_valve_has_no_open_until():
+    assert _times(False, 900.0, 1500.0) == (None, _at(500))
+
+
+def test_off_zone_has_no_times():
+    assert _times(True, 1300.0, 1900.0, HVACMode.OFF) == (None, None)
+
+
+def test_open_valve_with_stale_due_time_has_no_next_open():
+    assert _times(True, 1300.0, 900.0) == (_at(300), None)
+    assert _times(True, 1300.0, 1200.0) == (_at(300), None)
+
+
+def test_open_valve_keeps_next_open_after_its_close():
+    assert _times(True, 1300.0, 1900.0) == (_at(300), _at(900))
+
+
+def test_closed_valve_waiting_for_its_slot_keeps_a_past_next_open():
+    assert _times(False, None, 900.0) == (None, _at(-100))
