@@ -1,6 +1,22 @@
 # CHANGELOG
 
 
+## v0.74.1 (2026-12-31)
+
+### Bug Fixes
+
+- **pid**: Put Kp back for zones that ran 0.74.0
+  ([`cf331bc`](https://github.com/afewyards/ha-adaptive-climate/commit/cf331bce99ef2400d82bdeaa8532ca596dc7e94d))
+
+0.74.0 reset the heating Kp of every zone to a value sized for a P term on the error. With that P
+  term reverted, the Kp is roughly ten times too large.
+
+On the first start, a zone saved by 0.74.0 gets the Kp it had before, or the physics value when that
+  is not known, and its heating cycle history is cleared. Ki and Kd are kept. A rollback right after
+  it is refused, and changing the gains of one mode no longer puts them on the controller while the
+  zone runs in the other.
+
+
 ## v0.74.0 (2026-12-31)
 
 ### Bug Fixes
